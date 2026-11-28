@@ -148,6 +148,115 @@ public:
 
 };
 
+/// Real-space weighted back-projection of a substack: crops of N padded to NP, filtered in Fourier space
+/// (bandpass, CTF sign, radial weight, KB prefilter), back to real space and back-projected into a B^3 box.
+class RecWbp {
+public:
+    int N;
+    int P;
+    int NP;
+    int MP;
+    int maxK;
+
+    GPU::GArrSingle    ss_padded;
+    GPU::GArrSingle    ss_msk_pad;
+    GPU::GArrSingle2   ss_fourier;
+    GPU::GTex2DSingle  ss_tex;
+    GPU::GTex2DSingle  ss_msk;
+
+    GpuFFT::FFT2D       fft2;
+    GpuFFT::IFFT2D      ifft2;
+    GpuRand::BoxMullerRand rand;
+
+    float3 kb;
+
+    RecWbp(int n,int k,int p,GPU::Stream&stream) : rand(n+p,n+p,k) {
+        N  = n;
+        P  = p;
+        NP = n+p;
+        MP = (NP/2)+1;
+        maxK = k;
+
+        ss_padded.alloc(NP*NP*maxK);
+        ss_msk_pad.alloc(NP*NP*maxK);
+        ss_fourier.alloc(MP*NP*maxK);
+        ss_tex.alloc(NP,NP,maxK);
+        ss_msk.alloc(NP,NP,maxK);
+
+        fft2.alloc(MP,NP,maxK);
+        fft2.set_stream(stream.strm);
+        ifft2.alloc(MP,NP,maxK);
+        ifft2.set_stream(stream.strm);
+
+        kb.x = fmaxf(GpuKernelsVol::kb_krn_host(0.0f),0.0f);
+        kb.y = fmaxf(GpuKernelsVol::kb_krn_host(0.5f),0.0f);
+        kb.z = fmaxf(GpuKernelsVol::kb_krn_host(1.0f),0.0f);
+    }
+
+    /// Pads (zero: with the crop mean, no step at the crop edge for the ramp), moves the crop centre
+    /// (N/2 + subpixel t) to the origin, to Fourier space with centred y.
+    void add_data(GPU::GArrSingle&g_data,GPU::GArrSingle2&g_pad,GPU::GArrProj2D&g_ali,int pad_type,int k,GPU::Stream&stream) {
+        int3 pad    = make_int3(P/2,P/2,0);
+        int3 ss_raw = make_int3(N,N,k);
+        int3 ss_pad = make_int3(NP,NP,k);
+        int3 ss_fou = make_int3(MP,NP,k);
+        dim3 blk = GPU::get_block_size_2D();
+        dim3 grd_raw = GPU::calc_grid_size(blk,N,N,k);
+        dim3 grd_pad = GPU::calc_grid_size(blk,NP,NP,k);
+        dim3 grd_fou = GPU::calc_grid_size(blk,MP,NP,k);
+        if( pad_type == PAD_GAUSSIAN )
+            rand.gen_normal(ss_padded.ptr,g_pad.ptr,ss_pad,stream.strm);
+        else
+            GpuKernels::fill_layer_mean<<<grd_pad,blk,0,stream.strm>>>(ss_padded.ptr,g_pad.ptr,ss_pad);
+        GpuKernels::load_pad<<<grd_raw,blk,0,stream.strm>>>(ss_padded.ptr,g_data.ptr,pad,ss_raw,ss_pad);
+        GpuKernels::fftshift2D<<<grd_pad,blk,0,stream.strm>>>(ss_padded.ptr,ss_pad);
+        fft2.exec(ss_fourier.ptr,ss_padded.ptr);
+        GpuKernels::fftshift2D<<<grd_fou,blk,0,stream.strm>>>(ss_fourier.ptr,ss_fou);
+        GpuKernels::subpixel_shift<<<grd_fou,blk,0,stream.strm>>>(ss_fourier.ptr,g_ali.ptr,ss_fou);
+    }
+
+    void filter(const CtfConst ctf_const,GPU::GArrDefocus&g_def,GPU::GArrSingle2&g_axis,float3 bandpass,
+                int rad_type,float3 rad,bool flip,int k,GPU::Stream&stream) {
+        int3 ss = make_int3(MP,NP,k);
+        dim3 blk = GPU::get_block_size_2D();
+        dim3 grd = GPU::calc_grid_size(blk,MP,NP,k);
+        GpuKernelsCtf::wbp_filter<<<grd,blk,0,stream.strm>>>(ss_fourier.ptr,ctf_const,g_def.ptr,g_axis.ptr,bandpass,rad_type,rad,kb,flip,ss);
+    }
+
+    /// Valid mask of the crops (1 valid, 0 outside the frame or on the fill), 0 in the padding.
+    void add_mask(GPU::GArrSingle&g_msk,int k,GPU::Stream&stream) {
+        int3 pad    = make_int3(P/2,P/2,0);
+        int3 ss_raw = make_int3(N,N,k);
+        int3 ss_pad = make_int3(NP,NP,k);
+        dim3 blk = GPU::get_block_size_2D();
+        dim3 grd_raw = GPU::calc_grid_size(blk,N,N,k);
+        dim3 grd_pad = GPU::calc_grid_size(blk,NP,NP,k);
+        ss_msk_pad.clear(stream.strm);
+        GpuKernels::load_pad<<<grd_raw,blk,0,stream.strm>>>(ss_msk_pad.ptr,g_msk.ptr,pad,ss_raw,ss_pad);
+        GpuKernels::load_surf<<<grd_pad,blk,0,stream.strm>>>(ss_msk.surface,ss_msk_pad.ptr,ss_pad);
+    }
+
+    /// Back to real space (centre at NP/2) into the layered texture.
+    void to_texture(int k,GPU::Stream&stream) {
+        int3 ss_pad = make_int3(NP,NP,k);
+        int3 ss_fou = make_int3(MP,NP,k);
+        dim3 blk = GPU::get_block_size_2D();
+        dim3 grd_pad = GPU::calc_grid_size(blk,NP,NP,k);
+        dim3 grd_fou = GPU::calc_grid_size(blk,MP,NP,k);
+        GpuKernels::fftshift2D<<<grd_fou,blk,0,stream.strm>>>(ss_fourier.ptr,ss_fou);
+        ifft2.exec(ss_padded.ptr,ss_fourier.ptr);
+        GpuKernels::fftshift2D<<<grd_pad,blk,0,stream.strm>>>(ss_padded.ptr,ss_pad);
+        GpuKernels::load_surf<<<grd_pad,blk,0,stream.strm>>>(ss_tex.surface,ss_padded.ptr,ss_pad);
+    }
+
+    void backproject(GPU::GArrSingle&p_vol,GPU::GArrProj2D&g_ali,int B,int k,GPU::Stream&stream) {
+        long n = (long)B*B*B*WBP_LANES;
+        dim3 blk(256,1,1);
+        dim3 grd((unsigned int)((n+255)/256),1,1);
+        GpuKernelsVol::wbp_backproject<WBP_LANES><<<grd,blk,0,stream.strm>>>(p_vol.ptr,g_ali.ptr,ss_tex.texture,ss_msk.texture,B,NP,k);
+    }
+};
+
 class RecAcc {
 
 public:

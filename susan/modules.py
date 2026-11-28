@@ -29,6 +29,8 @@ def _warn_multiclass(refs_file, what):
     if n > 1:
         warnings.warn('%s with %d references is experimental (not validated on data).' % (what,n),stacklevel=3)
 
+_WBP_HALO_MARGIN = 4   # pixels added to the projected box extent: KB support (2 per side)
+
 def _get_gpu_str(list_gpus_ids):
     gpu_str = ','.join( str(num) for num in  list_gpus_ids )
     return gpu_str
@@ -825,12 +827,44 @@ class SubtomoRec(_BandpassFpix):
     reconstructed as an individual volume and written to *out_dir*.  Configure
     the attributes, then call :meth:`reconstruct`.
 
+    The projections are cropped with ``box_size + 2*halo`` pixels, padded by
+    :attr:`extra_padding`, CTF corrected in Fourier space and reconstructed
+    into a ``box_size`` volume, either by direct Fourier reconstruction of the
+    whole crop (``'dfr'``, then cropped to the box) or by weighted
+    back-projection in real space of the box voxels (``'wbp'``).
+
     .. rubric:: Attributes
 
     Attributes
     ----------
     list_gpus_ids : list of int
         GPU device IDs to use.  Default: ``[0]``.
+    rec_mode : str
+        ``'dfr'``: direct Fourier reconstruction (with the sampling-function
+        inversion); accurate near the box centre.  ``'wbp'``: the filtered
+        projections are back-projected in real space (KB interpolation, the
+        sum weighted by the projection weights and divided by their sum), as
+        IMOD's ``tilt``; every voxel of the box is equally accurate when the
+        crop covers the projected box at every tilt (see :attr:`halo`).  Only
+        with ``ctf_correction`` ``'none'`` or ``'phase_flip'``; ``inversion``,
+        ``boost_lowfreq`` and ``relion_ctf`` are not used.  Default: ``'dfr'``.
+    radial_wgt : str
+        ``'wbp'`` only: radial weight of the frequency rho (cycles/pixel)
+        normal to the tilt axis.  ``'ramp'``: ``(1 - 1/W)*W*dt*rho + 1/W``, the
+        exact inverse-Radon weight for the weighted average over the tilts (W
+        the sum of the projection weights, dt the mean tilt step in radians);
+        the low frequencies relative to the mean do not depend on the box.
+        ``'crowther'``: the same, flat beyond the Crowther frequency of an
+        object of the box size, ``rho_c = 1/(box_size*dt)``.  ``'none'``: no
+        weight.  The high frequencies are set by :attr:`bandpass_fpix`.
+        Default: ``'crowther'``.
+    halo : int or str
+        Extra pixels on each side of the crop.  ``'wbp'`` needs the crop to
+        cover the projected box at every tilt (about ``(sqrt(2)-1)/2`` of the
+        box for a tilt axis along x or y, more for an oblique axis);
+        ``'auto'`` takes :meth:`suggested_halo` for the tomograms.  With
+        ``'dfr'`` it widens the reconstructed region around the box.
+        Default: ``0``.
     bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`
         Bandpass in Fourier pixels of the box, applied during back-projection.  See
         :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A
@@ -875,7 +909,9 @@ class SubtomoRec(_BandpassFpix):
     invert_contrast : bool
         Invert the sign of the output volume.  Default: ``False``.
     verbosity : int
-        Verbosity level passed to the binary.  Default: ``0``.
+        Verbosity level passed to the binary: ``0`` one line and the
+        progress, ``1`` basic, ``2`` full (as :class:`Reconstruct`).
+        Default: ``1``.
     normalize_output : bool
         Normalise the output volume to unit standard deviation.
         Default: ``False``.
@@ -886,6 +922,9 @@ class SubtomoRec(_BandpassFpix):
 
     def __init__(self):
         self.list_gpus_ids     = [0]
+        self.rec_mode          = 'dfr'
+        self.radial_wgt        = 'crowther'
+        self.halo              = 0
         self.bandpass_fpix     = _dt.bandpass(0,-1,2)
         self.extra_padding     = 0
         self.padding_type      = 'noise'
@@ -897,7 +936,7 @@ class SubtomoRec(_BandpassFpix):
         self.use_align         = False
         self.relion_ctf        = False
         self.invert_contrast   = False
-        self.verbosity         = 0
+        self.verbosity         = 1
         self.normalize_output  = False
         self.boost_lowfreq     = _dt.boost_lowfreq_params(0,3,10)
 
@@ -913,6 +952,63 @@ class SubtomoRec(_BandpassFpix):
 
         if not self.format in ['mrc','em']:
             raise ValueError('Invalid output format. Only "mrc" or "em" are valid')
+
+        if not self.rec_mode in ['dfr','wbp']:
+            raise ValueError('Invalid reconstruction mode. Only "dfr" or "wbp" are valid')
+
+        if not self.radial_wgt in ['none','crowther','ramp']:
+            raise ValueError('Invalid radial weight. Only "none", "crowther" or "ramp" are valid')
+
+        if self.rec_mode == 'wbp' and not self.ctf_correction in ['none','phase_flip']:
+            raise ValueError('The "wbp" reconstruction supports only the ctf corrections "none" and "phase_flip"')
+
+        if not (self.halo == 'auto' or (int(self.halo) == self.halo and self.halo >= 0)):
+            raise ValueError('halo must be a non-negative integer or "auto"')
+
+    @staticmethod
+    def suggested_halo(tomograms, box_size):
+        """Smallest halo whose crop covers the projected box at every used tilt of the tomograms.
+
+        The box is projected with each tilt's rotation and scale (no particle
+        rotation); its largest extent in x or y of the stack, plus the KB
+        interpolation support, sets the crop.
+
+        Parameters
+        ----------
+        tomograms : str or :class:`susan.data.Tomograms`
+        box_size : int
+
+        Returns
+        -------
+        int
+        """
+        import numpy as np
+        import susan.data as ssa_data
+        from susan.utils import euZYZ_to_rotm
+        T = ssa_data.Tomograms(tomograms) if isinstance(tomograms, str) else tomograms
+        h = 0.5*float(box_size)
+        c = h*np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], np.float64)
+        ext = 0.0
+        for i in range(T.n_tomos):
+            K = int(T.num_proj[i])
+            use = T.proj_wgt[i, :K] > 0
+            if not np.any(use):
+                continue
+            R = euZYZ_to_rotm(T.proj_eZYZ[i, :K][use].astype(np.float64), degrees=True)
+            p = np.einsum('kij,cj->kci', R[:, :2], c)*T.proj_scale[i, :K][use, None, None]
+            ext = max(ext, float((p.max(1) - p.min(1)).max()))
+        return max(0, int(_math.ceil(0.5*(ext + _WBP_HALO_MARGIN - box_size))))
+
+    def _halo(self, tomos_file, box_size):
+        if self.halo == 'auto':
+            return self.suggested_halo(tomos_file, box_size)
+        h = int(self.halo)
+        if self.rec_mode == 'wbp':
+            s = self.suggested_halo(tomos_file, box_size)
+            if h < s:
+                import warnings
+                warnings.warn('halo %d is below the suggested %d: the box corners miss data at some tilts.' % (h,s),stacklevel=3)
+        return h
 
     def get_args(self, out_dir, tomos_file, ptcls_in, box_size):
         """Build the command-line argument string for ``susan_rec_subtomos``.
@@ -945,6 +1041,9 @@ class SubtomoRec(_BandpassFpix):
         args = args + ' -n_threads %d'     % n_threads
         args = args + ' -gpu_list '        + gpu_str
         args = args + ' -box_size %d'      % box_size
+        args = args + ' -halo %d'          % self._halo(tomos_file,box_size)
+        args = args + ' -rec_mode '        + self.rec_mode
+        args = args + ' -radial_wgt '      + self.radial_wgt
         args = args + ' -pad_size %d'      % self.extra_padding
         args = args + ' -pad_type '        + self.padding_type
         args = args + ' -norm_type '       + self.normalize_type
@@ -960,6 +1059,7 @@ class SubtomoRec(_BandpassFpix):
         args = args + ' -invert %d'        % self.invert_contrast
         args = args + ' -norm_output %d'   % self.normalize_output
         args = args + ' -boost_lowfq %f,%f,%f' % (self.boost_lowfreq.scale,self.boost_lowfreq.value,self.boost_lowfreq.decay)
+        args = args + ' -verbosity %d'     % self.verbosity
         return args
     
     def reconstruct(self, out_pfx, tomos_file, ptcls_in, box_size):

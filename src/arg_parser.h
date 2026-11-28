@@ -45,6 +45,33 @@ namespace ArgParser {
         return type;
     }
 
+    RecModeType_t get_rec_mode(const char*arg) {
+        RecModeType_t type = REC_DFR;
+        bool all_ok = false;
+
+        check_arg_and_set(type,all_ok,arg,"dfr",REC_DFR);
+        check_arg_and_set(type,all_ok,arg,"wbp",REC_WBP);
+
+        if( !all_ok )
+            fprintf(stderr,"Invalid reconstruction mode %s. Options are: dfr or wbp. Defaulting to dfr.\n",arg);
+
+        return type;
+    }
+
+    RadialWgtType_t get_radial_wgt(const char*arg) {
+        RadialWgtType_t type = RAD_WGT_CROWTHER;
+        bool all_ok = false;
+
+        check_arg_and_set(type,all_ok,arg,"none"    ,RAD_WGT_NONE    );
+        check_arg_and_set(type,all_ok,arg,"crowther",RAD_WGT_CROWTHER);
+        check_arg_and_set(type,all_ok,arg,"ramp"    ,RAD_WGT_RAMP    );
+
+        if( !all_ok )
+            fprintf(stderr,"Invalid radial weight %s. Options are: none, crowther or ramp. Defaulting to crowther.\n",arg);
+
+        return type;
+    }
+
     CropFormat_t get_format_output(const char*arg) {
         CropFormat_t type = CROP_MRC;
         bool all_ok = false;

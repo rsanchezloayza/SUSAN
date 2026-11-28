@@ -1488,6 +1488,49 @@ __global__ void reconstruct_pts_kb(float*p_cc,const Proj2D*pTlt,cudaTextureObjec
 
 }
 
+/// Real-space WBP into a B^3 box (centre B/2, x fastest) from filtered projections of NP^2 (centre NP/2):
+/// KB sampling, sum weighted by pTlt.w times the valid mask at the voxel's projection (ss_msk, bilinear, in the
+/// unshifted crop: + pTlt.t) and divided by the weight sum. L lanes per voxel, each over K/L tilts.
+template<int L>
+__global__ void wbp_backproject(float*p_vol,const Proj2D*pTlt,cudaTextureObject_t ss_prj,cudaTextureObject_t ss_msk,
+                                const int B,const int NP,const int K) {
+
+    long th   = (long)blockIdx.x*blockDim.x + threadIdx.x;
+    long i    = th/L;
+    int  lane = th%L;
+    long n    = (long)B*B*B;
+
+    float val = 0;
+    float wgt = 0;
+
+    if( i < n ) {
+        Vec3 pt;
+        pt.x = (float)(i%B) - B/2;
+        pt.y = (float)((i/B)%B) - B/2;
+        pt.z = (float)(i/((long)B*B)) - B/2;
+        float off = (float)(NP/2) + 0.5f;
+        float x,y;
+        for(int z=lane;z<K;z+=L) {
+            if( pTlt[z].w > SUSAN_FLOAT_TOL ) {
+                rot_inv_pt_XY(x,y,pTlt[z].R,pt);
+                float w = pTlt[z].w*tex2DLayered<float>(ss_msk,x+pTlt[z].t.x+off,y+pTlt[z].t.y+off,z);
+                if( w > SUSAN_FLOAT_TOL ) {
+                    val += w*tex2DLayered_kb(ss_prj,x+off,y+off,z);
+                    wgt += w;
+                }
+            }
+        }
+    }
+
+    for(int o=L/2;o>0;o>>=1) {
+        val += lane_shfl_down(val,o,L);
+        wgt += lane_shfl_down(wgt,o,L);
+    }
+
+    if( i < n && lane == 0 )
+        p_vol[i] = (wgt > 0) ? val/wgt : 0;
+}
+
 __global__ void extract_pts_kb(float*p_cc,cudaTextureObject_t ss_cc,const Proj2D*pTlt,const Vec3*p_pts,const int n_pts,const int N,const int K) {
 
     int3 ss_idx = get_th_idx();

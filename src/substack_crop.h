@@ -3,17 +3,17 @@
  * Copyright (c) 2018-2021 Ricardo Miguel Sanchez Loayza.
  * Max Planck Institute of Biophysics
  * Department of Structural Biology - Kudryashev Group.
- * 
+ *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as
  * published by the Free Software Foundation, either version 3 of the
  * License, or (at your option) any later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU Affero General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
@@ -33,8 +33,10 @@
 #include "mrc.h"
 
 /// Crop that may leave the frame: a projection is used when the box centre is inside the frame
-/// and not on the fill value. Statistics over the valid pixels (eroded by EDGE_ERODE); the invalid
-/// ones are filled with them before the normalization: noise N(mean,std), or the mean.
+/// and not on the fill value (with partial: when at least EDGE_MIN_VALID pixels are valid; the
+/// eroded valid mask, as 0/1, is in mask()). Statistics over the valid pixels (eroded by EDGE_ERODE);
+/// the invalid ones are filled with them before the normalization: noise N(mean,std) for gaussian
+/// padding, the mean otherwise.
 class SubstackCrop {
 
 public:
@@ -43,8 +45,10 @@ public:
     int N;
     int norm_type;
     int pad_type;
+    bool partial;
 
     SubstackCrop() {
+        partial = false;
         tomo  = NULL;
         stats = NULL;
         N = 0;
@@ -58,12 +62,17 @@ public:
         pad_type  = in_pad_type;
         valid.resize((size_t)N*N);
         tmp.resize((size_t)N*N);
+        soft.resize((size_t)N*N);
         if( norm_type == LOCAL_NORM ) {
             sat_s .resize((size_t)(N+1)*(N+1));
             sat_s2.resize((size_t)(N+1)*(N+1));
             sat_n .resize((size_t)(N+1)*(N+1));
             win_px.assign(1,std::max(1,(int)lroundf(SUSAN_LCN_NOREF_FRAC*N)));
         }
+    }
+
+    const float*mask() const {
+        return soft.data();
     }
 
     /// Reference radii (A) for the local normalization, one per reference.
@@ -93,7 +102,7 @@ public:
         const int cy = (int)floorf(p_proj(1));
         pad.x = 0;
         pad.y = 1;
-        if( cx < 0 || cy < 0 || cx >= W || cy >= H )
+        if( !partial && (cx < 0 || cy < 0 || cx >= W || cy >= H) )
             return false;
 
         const ProjStats&ps = stats[k];
@@ -102,6 +111,8 @@ public:
         const int y0 = cy - N/2;
         const int xs = std::max(x0,0)   - x0;
         const int xe = std::min(x0+N,W) - x0;
+        if( xe <= xs || y0 >= H || y0+N <= 0 )
+            return false;
         int n_bad = 0;
         for(int j=0;j<N;j++) {
             float*out = ss + j*N;
@@ -127,7 +138,7 @@ public:
 
         if( n_bad > 0 ) {
             erode();
-            if( !valid[N/2 + (N/2)*N] )
+            if( !partial && !valid[N/2 + (N/2)*N] )
                 return false;
         }
 
@@ -154,6 +165,11 @@ public:
 
         if( n_bad > 0 && norm_type != LOCAL_NORM )
             fill(ss,avg,std,seed_id,k);
+
+        if( partial ) {
+            for(int i=0;i<N*N;i++)
+                soft[i] = valid[i];
+        }
 
         if( norm_type == LOCAL_NORM ) {
             int Rw = win_px.back();
@@ -182,6 +198,7 @@ public:
 protected:
     std::vector<unsigned char> valid;
     std::vector<unsigned char> tmp;
+    std::vector<float> soft;
     std::vector<double> sat_s;
     std::vector<double> sat_s2;
     std::vector<int>    sat_n;
@@ -190,7 +207,7 @@ protected:
     std::mt19937 rng;
     std::normal_distribution<float> nrm{0.0f,1.0f};
 
-    /// Invalid pixels: N(avg,std) for gaussian padding, avg otherwise.
+    /// Invalid pixels: N(avg,std) for gaussian padding (no step edge in the power spectrum), avg otherwise.
     void fill(float*ss,const float avg,const float std,const uint32 seed_id,const int k) {
         if( pad_type == PAD_GAUSSIAN ) {
             rng.seed( seed_id*1000003u + (uint32)k );
@@ -263,4 +280,3 @@ protected:
 };
 
 #endif /// SUBSTACK_CROP_H
-

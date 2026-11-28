@@ -905,6 +905,56 @@ __global__ void ctf_stk_phase_flip( cudaSurfaceObject_t s_stk,cudaSurfaceObject_
     }
 }
 
+/// WBP filter, in place on the centred half-plane spectra: bandpass, phase flip (flip), radial weight on the
+/// frequency r normal to the tilt axis (axis: the axis direction in the projection, per tilt), (1-rad.z)*min(r*rad.x,rad.y)+rad.z
+/// (no clipping for the ramp), KB prefilter (kb taps) and the 1/N^2 of the inverse FFT.
+__global__ void wbp_filter(float2*g_data,const CtfConst ctf_const,const Defocus*def,const float2*axis,
+                           const float3 bandpass,const int rad_type,const float3 rad,const float3 kb,
+                           const bool flip,const int3 ss_siz)
+{
+    int3 ss_idx = get_th_idx();
+
+    if( ss_idx.x < ss_siz.x && ss_idx.y < ss_siz.y && ss_idx.z < ss_siz.z ) {
+
+        long idx = get_3d_idx(ss_idx,ss_siz);
+        float2 val = {0,0};
+
+        float x,y,R;
+        get_xyR(x,y,R,ss_idx.x,ss_idx.y-ss_siz.y/2);
+
+        float max_R = bandpass.y;
+        if( def[ss_idx.z].max_res > 0 )
+            max_R = min(max_R,def[ss_idx.z].max_res);
+        float w = get_bp_wgt(bandpass.x,max_R,bandpass.z,R);
+
+        if( w > WBP_BP_TOL ) {
+            float N = ss_siz.y;
+            if( flip ) {
+                float s = calc_s(R,N,ctf_const.apix);
+                float z = calc_def(x,y,def[ss_idx.z]);
+                float g = calc_gamma(z,ctf_const.LambdaPi,ctf_const.CsLambda3PiH,s*s,def[ss_idx.z].ph_shft);
+                w *= copysignf(1.0f,calc_ctf(g,ctf_const.AC,ctf_const.CA));
+            }
+            if( rad_type != RAD_WGT_NONE ) {
+                float  ka = x*axis[ss_idx.z].x + y*axis[ss_idx.z].y;
+                float  r  = sqrtf(fmaxf(R*R-ka*ka,0.0f))*rad.x;
+                if( rad_type == RAD_WGT_CROWTHER )
+                    r = fminf(r,rad.y);
+                w *= (1-rad.z)*r + rad.z;
+            }
+            float S  = kb.x + 2*kb.y + 2*kb.z;
+            float hx = kb.x + 2*kb.y*cospif(2.0f*x/N) + 2*kb.z*cospif(4.0f*x/N);
+            float hy = kb.x + 2*kb.y*cospif(2.0f*y/N) + 2*kb.z*cospif(4.0f*y/N);
+            w *= S*S/(hx*hy*N*N);
+            val = g_data[idx];
+            val.x *= w;
+            val.y *= w;
+        }
+
+        g_data[idx] = val;
+    }
+}
+
 /// For reconstruction
 __global__ void ctf_stk_wiener( cudaSurfaceObject_t s_stk,cudaSurfaceObject_t s_ctf,const float2*g_data,
                                 const CtfConst ctf_const,const Defocus*def,const float3 bandpass,const int3 ss_siz,

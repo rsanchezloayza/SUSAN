@@ -38,6 +38,7 @@
 #include "io.h"
 #include "points_provider.h"
 #include "rec_acc.h"
+#include "progress.h"
 #include "rec_subtomos_args.h"
 
 typedef enum {
@@ -51,12 +52,18 @@ public:
     GPU::GHostFloat2  c_pad;
     GPU::GHostProj2D  c_ali;
     GPU::GHostDefocus c_def;
+    GPU::GHostFloat2  c_axis;
+    GPU::GHostSingle  c_msk;
     GPU::GArrSingle   g_stk;
+    GPU::GArrSingle   g_msk;
     GPU::GArrSingle2  g_pad;
     GPU::GArrProj2D   g_ali;
     GPU::GArrDefocus  g_def;
+    GPU::GArrSingle2  g_axis;
     Particle ptcl;
     CtfConst ctf_vals;
+    float    angle_step;
+    float    w_total;
     int      K;
 
     RecBuffer(int N,int max_k) {
@@ -68,6 +75,13 @@ public:
         g_ali.alloc(max_k);
         c_def.alloc(max_k);
         g_def.alloc(max_k);
+        c_axis.alloc(max_k);
+        g_axis.alloc(max_k);
+    }
+
+    void alloc_mask(int N,int max_k) {
+        c_msk.alloc(N*N*max_k);
+        g_msk.alloc(N*N*max_k);
     }
 
     ~RecBuffer() {
@@ -85,6 +99,7 @@ public:
     int gpu_ix;
     int max_K;
     int N;
+    int B;
     int M;
     int P;
     int pad_type;
@@ -121,18 +136,20 @@ public:
         pad_type = info->pad_type;
 
 
-        N = info->box_size;
+        B = info->box_size;
+        N = B + 2*info->halo;
         M = (N/2)+1;
         P = info->pad_size;
 
         ss_cropper.init(N,info->norm_type,pad_type);
+        ss_cropper.partial = (info->rec_mode == REC_WBP);
 
         NP = N + P;
         MP = (NP/2)+1;
 
         ctf_type = info->ctf_type;
 
-        float bp_scale = ((float)NP)/((float)N);
+        float bp_scale = ((float)NP)/((float)B);
         bp_pad = bp_scale*info->fpix_roll/2;
         bandpass.x = max(bp_scale*info->fpix_min-bp_pad,0.0);
         bandpass.y = min(bp_scale*info->fpix_max+bp_pad,(float)NP/2);
@@ -161,6 +178,11 @@ protected:
         work_accumul = 0;
         RecBuffer buffer(N,max_K);
 
+        if( p_info->rec_mode == REC_WBP ) {
+            main_wbp(buffer,stream);
+            return;
+        }
+
         RecSubstack ss_data(M,N,max_K,P,stream);
         RecInvWgt inv_wgt(NP,MP,w_inv_ite,w_inv_std);
         RecInvVol inv_vol(N,P);
@@ -187,6 +209,75 @@ protected:
         delete [] map;
     }
 
+    void main_wbp(RecBuffer&buffer,GPU::Stream&stream) {
+        GpuKernelsVol::init_kb_lut();
+        buffer.alloc_mask(N,max_K);
+        RecWbp wbp(N,max_K,P,stream);
+        GPU::GArrSingle p_vol;
+        p_vol.alloc(B*B*B);
+        float*map = new float[B*B*B];
+
+        int current_cmd;
+        while( (current_cmd = worker_cmd->read_command()) >= 0 ) {
+            if( current_cmd == REC_EXEC )
+                wbp_loop(map,p_vol,wbp,buffer,stream);
+        }
+
+        delete [] map;
+    }
+
+    void wbp_loop(float*map,GPU::GArrSingle&p_vol,RecWbp&wbp,RecBuffer&buffer,GPU::Stream&stream) {
+        for(int i=worker_id;i<p_ptcls->n_ptcl;i+=p_info->n_threads) {
+            p_ptcls->get(buffer.ptcl,i);
+            read_defocus(buffer);
+            crop_substack(buffer);
+            work_progress++;
+            work_accumul++;
+            if( check_substack(buffer) ) {
+                upload(buffer,stream.strm);
+                GPU::upload_async(buffer.g_axis.ptr,buffer.c_axis.ptr,max_K,stream.strm);
+                GPU::upload_async(buffer.g_msk.ptr,buffer.c_msk.ptr,N*N*max_K,stream.strm);
+                /// Exact slope for the weighted average: W*dtheta per cycle/px; clipped at the box Crowther frequency 1/(B*dtheta).
+                float3 rad = make_float3(buffer.w_total*buffer.angle_step/NP,buffer.w_total/B,1.0f/buffer.w_total);
+                wbp.add_data(buffer.g_stk,buffer.g_pad,buffer.g_ali,pad_type,buffer.K,stream);
+                wbp.filter(buffer.ctf_vals,buffer.g_def,buffer.g_axis,bandpass,p_info->radial_wgt,rad,ctf_type==INV_PHASE_FLIP,buffer.K,stream);
+                wbp.to_texture(buffer.K,stream);
+                wbp.add_mask(buffer.g_msk,buffer.K,stream);
+                wbp.backproject(p_vol,buffer.g_ali,B,buffer.K,stream);
+                GPU::download_async(map,p_vol.ptr,B*B*B,stream.strm);
+                stream.sync();
+                write_map(map,buffer);
+            }
+        }
+    }
+
+    void write_map(float*map,RecBuffer&buffer) {
+        if( p_info->norm_output ) {
+            float avg,std;
+            Math::get_avg_std(avg,std,map,B*B*B);
+            Math::normalize(map,B*B*B,avg,std);
+        }
+        if( p_info->invert ) {
+            Math::mul(map,-1.0f,B*B*B);
+        }
+        if( p_info->out_fmt == CROP_MRC ) {
+            sprintf(out_file,"%s/particle_%06d.mrc",p_info->out_dir,buffer.ptcl.ptcl_id());
+            Mrc::write(map,B,B,B,out_file);
+        }
+        else if( p_info->out_fmt == CROP_EM ) {
+            sprintf(out_file,"%s/particle_%06d.em",p_info->out_dir,buffer.ptcl.ptcl_id());
+            EM::write(map,B,B,B,out_file);
+        }
+    }
+
+    /// Central B^3 of the N^3 map, in place.
+    void extract_box(float*map) {
+        int h = (N-B)/2;
+        for(int z=0;z<B;z++)
+            for(int y=0;y<B;y++)
+                memmove(map+(size_t)B*(y+(size_t)B*z),map+h+(size_t)N*(y+h+(size_t)N*(z+h)),sizeof(float)*B);
+    }
+
     void crop_loop(float*map,GPU::GArrSingle&p_vol,RecInvWgt&inv_wgt,RecInvVol&inv_vol,RecSubstack&ss_data,RecAcc&vol,RecBuffer&buffer,GPU::Stream&stream) {
         for(int i=worker_id;i<p_ptcls->n_ptcl;i+=p_info->n_threads) {
             p_ptcls->get(buffer.ptcl,i);
@@ -203,23 +294,9 @@ protected:
                 stream.sync();
                 reconstruct_core(p_vol,inv_wgt,inv_vol,vol.vol_acc,vol.vol_wgt);
                 cudaMemcpy((void*)map,(const void*)p_vol.ptr,sizeof(float)*N*N*N,cudaMemcpyDeviceToHost);
-
-                if( p_info->norm_output ) {
-                    float avg,std;
-                    Math::get_avg_std(avg,std,map,N*N*N);
-                    Math::normalize(map,N*N*N,avg,std);
-                }
-                if( p_info->invert ) {
-                    Math::mul(map,-1.0f,N*N*N);
-                }
-                if( p_info->out_fmt == CROP_MRC ) {
-                    sprintf(out_file,"%s/particle_%06d.mrc",p_info->out_dir,buffer.ptcl.ptcl_id());
-                    Mrc::write(map,N,N,N,out_file);
-                }
-                else if( p_info->out_fmt == CROP_EM ) {
-                    sprintf(out_file,"%s/particle_%06d.em",p_info->out_dir,buffer.ptcl.ptcl_id());
-                    EM::write(map,N,N,N,out_file);
-                }
+                if( N > B )
+                    extract_box(map);
+                write_map(map,buffer);
 
                 if( p_info->relion_ctf ) {
                     double*d_wgt = new double[M*N*N];
@@ -277,6 +354,14 @@ protected:
 
                 calc_R(R_2D,ptr.ptcl.prj_eu[k],p_info->use_ali);
                 R_base = R_2D * p_tomo->R[k];
+                ptr.c_axis.ptr[k].x = R_base(0,1);
+                ptr.c_axis.ptr[k].y = R_base(1,1);
+                if( p_info->rec_mode == REC_WBP ) {
+                    M33f S = M33f::Identity();
+                    S(0,0) = p_tomo->s[k];
+                    S(1,1) = p_tomo->s[k];
+                    R_base = R_2D * S * p_tomo->R[k];
+                }
 
                 pt_crop = p_tomo->to_stack( p_tomo->project(pt_tomo,k,ptr.ptcl.shift2d(k)) );
 
@@ -291,11 +376,21 @@ protected:
                 /// Crop
                 if( !ss_cropper.crop(ptr.c_stk.ptr+(k*N*N),ptr.c_pad.ptr[k],p_stack,pt_crop,k,ptr.ptcl.ptcl_id()) )
                     ptr.c_ali.ptr[k].w = 0;
+                else if( p_info->rec_mode == REC_WBP ) {
+                    memcpy(ptr.c_msk.ptr+(k*N*N),ss_cropper.mask(),sizeof(float)*N*N);
+                }
             }
             else {
                 ptr.c_ali.ptr[k].w = 0;
             }
         }
+
+        /// W from the particle's weights before any crop is rejected: the WBP DC weight 1/W (and so the
+        /// mean level) is the same for every block, whatever part of it lies outside the frame.
+        ptr.angle_step = p_tomo->get_tilt_step_rad();
+        ptr.w_total = 0;
+        for(int k=0;k<ptr.K;k++)
+            ptr.w_total += fmaxf(ptr.ptcl.prj_w[k],0.0f);
     }
 
     bool check_substack(RecBuffer&ptr) {
@@ -343,12 +438,12 @@ protected:
     }
 
     void reconstruct_core(GPU::GArrSingle&p_vol,RecInvWgt&inv_wgt,RecInvVol&inv_vol,GPU::GArrDouble2&p_acc,GPU::GArrDouble&p_wgt) {
-        float frq_scale = (float)NP/(float)N;
+        float frq_scale = (float)NP/(float)B;
         inv_wgt.invert(p_wgt,ctf_type,ssnr.y*frq_scale,ssnr.x*frq_scale);
         inv_vol.apply_inv_wgt(p_acc,p_wgt);
         if( p_info->boost_low_fq_scale > 0 ) {
             float factor = NP;
-            factor = factor/N;
+            factor = factor/B;
             inv_vol.boost_low_freq(p_info->boost_low_fq_scale,
                                    p_info->boost_low_fq_value*factor,
                                    p_info->boost_low_fq_decay*factor);
@@ -388,13 +483,10 @@ public:
     int NP;
     int MP;
 
-    Math::Timing timer;
-
-    char progress_buffer[68];
-    char progress_clear [69];
+    ProgressReporter progress;
 
     RecSubtomoPool(ArgsRecSubtomo::Info*info,int in_max_K,int num_ptcls,StackReader&stkrdr,int in_num_threads)
-     : PoolCoordinator(stkrdr,in_num_threads), w_cmd(in_num_threads+1) {
+     : PoolCoordinator(stkrdr,in_num_threads), w_cmd(in_num_threads+1), progress("    Creating subtomograms",num_ptcls) {
         workers  = new RecSubtomoWorker[in_num_threads];
         p_info   = info;
         max_K    = in_max_K;
@@ -404,12 +496,6 @@ public:
         P = info->pad_size;
         NP = N+P;
         MP = (NP/2)+1;
-        memset(progress_buffer,' ',66);
-        memset(progress_clear,'\b',66);
-        progress_buffer[66] = 0;
-        progress_buffer[67] = 0;
-        progress_clear [66] = '\r';
-        progress_clear [67] = 0;
 
         IO::create_dir(info->out_dir);
     }
@@ -467,67 +553,19 @@ protected:
     }
 
     void progress_start() {
-        timer.tic();
-        sprintf(progress_buffer,"        Creating subtomograms: Buffering...");
-        int n = strlen(progress_buffer);
-        progress_buffer[n]  = ' ';
-        progress_buffer[65] = 0;
-        printf(progress_buffer);
-        fflush(stdout);
+        progress.start();
     }
 
     void show_progress(const int ptcls_in_tomo) {
         int cur_progress=0;
         while( (cur_progress=count_progress()) < ptcls_in_tomo ) {
-            memset(progress_buffer,' ',66);
-            if( cur_progress > 0 ) {
-                int progress = count_accumul();
-                float progress_percent = 100*(float)progress/float(n_ptcls);
-                sprintf(progress_buffer,"        Creating subtomograms: %6.2f%%%%",progress_percent);
-                int n = strlen(progress_buffer);
-                add_etc(progress_buffer+n,progress,n_ptcls);
-            }
-            else {
-                sprintf(progress_buffer,"        Creating subtomograms: Buffering...");
-                int n = strlen(progress_buffer);
-                progress_buffer[n]  = ' ';
-                progress_buffer[65] = 0;
-            }
-            printf(progress_clear);
-            fflush(stdout);
-            printf(progress_buffer);
-            fflush(stdout);
+            progress.update(count_accumul(),cur_progress==0);
             sleep(1);
         }
     }
 
     void show_done() {
-        memset(progress_buffer,' ',66);
-        sprintf(progress_buffer,"        Creating subtomograms: 100.00%%%%");
-        int n = strlen(progress_buffer);
-        progress_buffer[n] = ' ';
-        printf(progress_clear);
-        printf(progress_buffer);
-        printf("\n");
-        fflush(stdout);
-    }
-
-    void add_etc(char*buffer,int progress,int total) {
-
-        int days,hours,mins,secs;
-
-        timer.get_etc(days,hours,mins,secs,progress,total);
-
-        if( days > 0 ) {
-            sprintf(buffer," (ETC: %dd %02d:%02d:%02d)",days,hours,mins,secs);
-            int n = strlen(buffer);
-            buffer[n] = ' ';
-        }
-        else {
-            sprintf(buffer," (ETC: %02d:%02d:%02d)",hours,mins,secs);
-            int n = strlen(buffer);
-            buffer[n] = ' ';
-        }
+        progress.finish();
     }
 
 };

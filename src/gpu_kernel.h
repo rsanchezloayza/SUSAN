@@ -1514,6 +1514,15 @@ __global__ void substract(float*p_out,const float*p_sub,const int3 ss_siz) {
     }
 }
 
+/// Each layer z filled with p_avg_std[z].x.
+__global__ void fill_layer_mean(float*p_out,const float2*p_avg_std,const int3 ss_siz) {
+
+    int3 ss_idx = get_th_idx();
+
+    if( ss_idx.x < ss_siz.x && ss_idx.y < ss_siz.y && ss_idx.z < ss_siz.z )
+        p_out[ get_3d_idx(ss_idx,ss_siz) ] = p_avg_std[ss_idx.z].x;
+}
+
 __global__ void load_pad(float*p_out,const float*p_in,const int3 half_pad,const int3 ss_raw,const int3 ss_pad) {
 
     int3 ss_idx = get_th_idx();

@@ -37,11 +37,11 @@ int main(int ac, char** av) {
     if( ArgsRecSubtomo::parse_args(info,ac,av) ) {
         ArgsRecSubtomo::print(info);
         PBarrier barrier(2);
-        DataInfo::print_loading(VERBOSITY_BASIC);
+        DataInfo::print_loading(info.verbosity);
         ParticlesRW ptcls(info.ptcls_in);
         Tomograms tomos(info.tomos_in);
-        DataInfo::print_loaded(VERBOSITY_BASIC);
-        DataInfo::print_data_info(ptcls,tomos,VERBOSITY_BASIC);
+        DataInfo::print_loaded(info.verbosity);
+        DataInfo::print_data_info(ptcls,tomos,info.verbosity);
         StackReader stkrdr(&ptcls,&tomos,&barrier,info.norm_type);
         RecSubtomoPool pool(&info,tomos.num_proj,ptcls.n_ptcl,stkrdr,info.n_threads);
 
