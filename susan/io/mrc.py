@@ -210,6 +210,30 @@ def set_statistics(filename, data=None, mask=None, stats=None):
         fp.seek(216)                    # word 54: rms
         st[3:4].tofile(fp)
 
+def set_pix_size(filename, apix_xyz):
+    """Write the pixel size into the header of an existing MRC file.
+
+    Only the cell dimensions (header words 10-12) change: cell = pixel size
+    times the file's sampling (words 7-9), so :func:`get_info` reads the given
+    pixel size back. The data is untouched.
+
+    Parameters
+    ----------
+    filename : str
+        MRC file to update.
+    apix_xyz : float or array-like of shape (3,), ordered (X, Y, Z).
+        Pixel size in Ångströms.  A scalar sets all three axes equally.
+    """
+    apix = _np.asarray(apix_xyz,dtype=_np.float32).ravel()
+    if apix.size == 1:
+        apix = _np.repeat(apix,3)
+    elif apix.size != 3:
+        raise ValueError('apix_xyz: a scalar or 3 values (X, Y, Z), got %d' % apix.size)
+    mxyz = _np.fromfile(filename,dtype=_np.uint32,count=3,offset=28)
+    with open(filename,'r+b') as fp:
+        fp.seek(40)                     # words 10-12: cell (A)
+        (apix*mxyz).astype(_np.float32).tofile(fp)
+
 def _layout(filename):
     """(nz, ny, nx), dtype and the byte offset of the data."""
     hdr = _np.fromfile(filename,dtype=_np.uint32,count=24)
