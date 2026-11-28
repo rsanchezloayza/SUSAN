@@ -514,6 +514,9 @@ public:
     int  log_level;
     bool est_phase_shift;
     float ph_nominal;
+    float ph_series;   /// series phase shift (rad) and its robust sigma, after sweep_defocus
+    float ph_sigma;
+    int   n_ph_refit;  /// tilts refitted at the series phase
     bool est_initial_snr;
     bool dechirp_cs;
     float dechirp_coef;
@@ -554,6 +557,9 @@ public:
         new_apix = w_target_apix;
         ang_step = M_PI/R;
         ph_nominal = 0;
+        ph_series  = 0;
+        ph_sigma   = 0;
+        n_ph_refit = 0;
 
         GPU::set_device(gpu_ix);
 
@@ -1302,7 +1308,8 @@ protected:
             sprintf(filename,"%s/ctf_radial_fit",out_dir);
             IO::create_dir(filename);
         }
-        for(int k=0;k<int(K);k++) {
+        /// Defocus and phase of projection k: phase free in [nominal - pi/2, nominal + pi/2) or fixed at ph_fix.
+        auto fit = [&](int k,bool ph_free,double ph_fix,double&d,double&ph,double&best) {
             const float*raw = c_raw + k*int(N);
             float ini = (c_estimate[k].U+c_estimate[k].V)/2;
             double sgn = (ini < 0) ? -1.0 : 1.0;
@@ -1310,17 +1317,17 @@ protected:
             std::vector<double> grid;
             for(int c=0;c<2;c++) {
                 if( !(starts[c] > 0) ) continue;
-                for(double d=starts[c]-SCAN_HALF_WIDTH; d<=starts[c]+SCAN_HALF_WIDTH+SCAN_STEP/2; d+=SCAN_STEP)
-                    if( d >= lo && d <= hi ) grid.push_back(round(d*1000)/1000);
+                for(double x=starts[c]-SCAN_HALF_WIDTH; x<=starts[c]+SCAN_HALF_WIDTH+SCAN_STEP/2; x+=SCAN_STEP)
+                    if( x >= lo && x <= hi ) grid.push_back(round(x*1000)/1000);
             }
             std::sort(grid.begin(),grid.end());
             grid.erase(std::unique(grid.begin(),grid.end()),grid.end());
             if( grid.empty() ) grid.push_back(fmax(starts[0],(double)lo));
             const double ph_lo = double(ph_nominal) - 0.5*M_PI;
-            int n_ph = est_phase_shift ? 32 : 1;
-            double best = -3, d = grid[0], ph = ph_nominal;
+            int n_ph = ph_free ? 32 : 1;
+            best = -3; d = grid[0]; ph = ph_fix;
             for(int ip=0;ip<n_ph;ip++) {
-                double p0 = est_phase_shift ? ph_lo + 0.1*ip : double(ph_nominal);
+                double p0 = ph_free ? ph_lo + 0.1*ip : ph_fix;
                 for(double x : grid) {
                     int i0 = ref.ctf_zero_fpix(float(x),float(p0),1);
                     int i3 = std::max(ref.ctf_zero_fpix(float(x),float(p0),3),std::max(i0,hw)+4);
@@ -1341,9 +1348,9 @@ protected:
                 end = std::min(std::max(end,ref.ctf_zero_fpix(float(d),float(ph),3)),cap);
                 best = -3;
                 double bd = d, bp = ph;
-                int np = est_phase_shift ? 31 : 1;
+                int np = ph_free ? 31 : 1;
                 for(int ip=0;ip<np;ip++) {
-                    double p0 = est_phase_shift ? ph - 0.15 + 0.01*ip : double(ph_nominal);
+                    double p0 = ph_free ? ph - 0.15 + 0.01*ip : ph_fix;
                     for(double x=d-500; x<=d+500+5; x+=10) {
                         if( x < lo ) continue;
                         int j0 = std::max(ref.ctf_zero_fpix(float(x),float(p0),1),hw);
@@ -1353,13 +1360,63 @@ protected:
                 }
                 d = bd; ph = bp;
             }
-            if( est_phase_shift )
+            if( ph_free )
                 ph = ph_lo + fmod(fmod(ph-ph_lo,M_PI)+M_PI,M_PI);
+        };
+
+        /// Phase difference modulo pi (CTF^2 cannot tell phase and phase + pi apart), in [-pi/2, pi/2].
+        auto wrap = [](double x) { return x - M_PI*round(x/M_PI); };
+
+        const int nK = int(K);
+        std::vector<double> f_d(nK), f_ph(nK), f_sc(nK);
+        for(int k=0;k<int(K);k++)
+            fit(k,est_phase_shift,double(ph_nominal),f_d[k],f_ph[k],f_sc[k]);
+
+        /// Series phase: the phases of the valid tilts scatter around one value (no phase plate) or drift slowly (phase
+        /// plate); median around the circular mean of the doubled angles, robust sigma from the MAD. A tilt beyond
+        /// CTF_PH_OUTLIER_K sigmas traded its phase against the defocus: refitted with the phase at the series value.
+        ph_series = ph_nominal; ph_sigma = 0; n_ph_refit = 0;
+        if( est_phase_shift ) {
+            double sx = 0, sy = 0;
+            std::vector<double> dev;
+            for(int k=0;k<int(K);k++) {
+                if( f_sc[k] <= 0 ) continue;
+                sx += cos(2*f_ph[k]); sy += sin(2*f_ph[k]);
+            }
+            double m = 0.5*atan2(sy,sx);
+            for(int k=0;k<int(K);k++)
+                if( f_sc[k] > 0 ) dev.push_back(wrap(f_ph[k]-m));
+            if( int(dev.size()) >= CTF_PH_MIN_TILTS ) {
+                std::nth_element(dev.begin(),dev.begin()+dev.size()/2,dev.end());
+                double ph_s = m + dev[dev.size()/2];
+                dev.clear();
+                for(int k=0;k<int(K);k++)
+                    if( f_sc[k] > 0 ) dev.push_back(fabs(wrap(f_ph[k]-ph_s)));
+                std::nth_element(dev.begin(),dev.begin()+dev.size()/2,dev.end());
+                double sigma = fmax(1.4826*dev[dev.size()/2],double(CTF_PH_SIGMA_MIN));
+                const double ph_lo = double(ph_nominal) - 0.5*M_PI;
+                ph_s = ph_lo + fmod(fmod(ph_s-ph_lo,M_PI)+M_PI,M_PI);
+                for(int k=0;k<int(K);k++) {
+                    if( fabs(wrap(f_ph[k]-ph_s)) > CTF_PH_OUTLIER_K*sigma ) {
+                        fit(k,false,ph_s,f_d[k],f_ph[k],f_sc[k]);
+                        n_ph_refit++;
+                    }
+                }
+                ph_series = float(ph_s);
+                ph_sigma  = float(sigma);
+            }
+        }
+
+        for(int k=0;k<int(K);k++) {
+            const float*raw = c_raw + k*int(N);
+            float ini = (c_estimate[k].U+c_estimate[k].V)/2;
+            double sgn = (ini < 0) ? -1.0 : 1.0;
+            double d = f_d[k];
             float dd = float(sgn*d) - ini;
             c_estimate[k].U += dd;
             c_estimate[k].V += dd;
-            c_estimate[k].ph_shft = float(ph);
-            c_estimate[k].score   = float(best);
+            c_estimate[k].ph_shft = float(f_ph[k]);
+            c_estimate[k].score   = float(f_sc[k]);
             c_estimate[k].Bfactor = 0.0f;
             c_estimate[k].ExpFilt = 0.0f;
             int max_fpix = ref.estimate_max_fpix(raw,float(sgn*d),c_estimate[k].ph_shft,res_thres);

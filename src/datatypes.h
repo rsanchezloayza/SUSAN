@@ -213,6 +213,9 @@ typedef enum {
 #define SUSAN_LCN_NOREF_FRAC   0.5f   /// local window half-side as a fraction of the box when there is no reference
 #define CTF_ZERO_PHASE_GAP  0.78539816f  /// rad: CTF zeros are counted from the first one at least this far past gamma(0)
 #define CTF_WGT_MAX_REL     3.0f         /// per-tilt weight cap, times the median of the nonzero weights
+#define CTF_PH_OUTLIER_K    3.0f         /// per-tilt phase shift refitted at the series phase beyond this many robust sigmas
+#define CTF_PH_SIGMA_MIN    0.0175f      /// rad (1 deg): floor of the robust sigma of the series phase
+#define CTF_PH_MIN_TILTS    5            /// fewer valid tilts: no series phase, the per-tilt phases are kept
 #define FILL_MIN_RUN        8
 #define FILL_TOL            1e-5f
 #define GAT_TILE            32
@@ -237,6 +240,20 @@ typedef enum {
 #define SPLAT_RAD_K         2.2f
 #define SPLAT_W_REL         2e-2f   /// relative tap cull (of the kernel's own peak tap)
 #define SPLAT_WARPS         8       /// source pixels per block in the main kernel (occupancy only)
+
+typedef enum {
+    REC_DFR=0,
+    REC_WBP
+} RecModeType_t;
+
+typedef enum {
+    RAD_WGT_NONE=0,
+    RAD_WGT_CROWTHER,
+    RAD_WGT_RAMP
+} RadialWgtType_t;
+
+#define WBP_BP_TOL 0.025f   /// WBP filter: frequencies with a bandpass weight below this are zeroed
+#define WBP_LANES  4        /// WBP back-projection: threads per voxel, each over K/WBP_LANES tilts
 
 typedef enum {
     GRIDDING_LINEAR_FWD=0,
