@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 import os as _os
+import warnings as _warnings
+import xml.etree.ElementTree as _ET
 import susan.utils.txt_parser as _prsr
 import numpy as _np
 
@@ -36,6 +38,42 @@ from susan.utils import bin_frame as _bin_frame
 from susan.utils import bin_frame_shape as _bin_frame_shape
 
 _APIX_RTOL = 1e-4  # relative tolerance of the MRC header pixel size (float32 cell / sampling)
+_WARP_GRID_SIGN  =  1  # raw-frame position = geometry + offset - sign*GridMovement
+_WARP_PLANE_SIGN = -1  # slab slopes = sign*(-nx/nz, -ny/nz) from PlaneNormal
+_WARP_DOSE_B     =  4  # Warp dose weighting: B = -4 A^2 per e/A^2 of accumulated dose
+
+def _warp_grid(root,tag):
+    """Warp XML grid ``tag`` as (Depth, Height, Width), or None if absent."""
+    g = root.find(tag)
+    if g is None:
+        return None
+    W,H,D = (int(g.get(k)) for k in ('Width','Height','Depth'))
+    a = _np.zeros((D,H,W))
+    for n in g:
+        a[int(n.get('Z')),int(n.get('Y')),int(n.get('X'))] = float(n.get('Value'))
+    return a
+
+def _warp_grid_similarity(gx,gy,nx,ny,apix):
+    """Per-tilt least-squares ``shift(p) = M p + t``, ``M = [[a,-s],[s,a]]``, of a Warp grid (Å).
+
+    ``p`` in pixels from the image centre; the nodes span the image, edge to edge. Only the
+    similarity part is kept: an anisotropic stretch would become a tilt change in
+    :func:`_xf_geometry`, wrong away from depth 0. Returns M (K,2,2), t (K,2) in pixels, and the
+    rms of the residual and of the grid (K,), in pixels.
+    """
+    K,H,W = gx.shape
+    x,y = (v.ravel() for v in _np.meshgrid(_np.linspace(-0.5,0.5,W)*nx,_np.linspace(-0.5,0.5,H)*ny))
+    o,z = _np.ones(x.size),_np.zeros(x.size)
+    P = _np.concatenate([_np.column_stack([x,-y,o,z]),_np.column_stack([y,x,z,o])])
+    M,t = _np.zeros((K,2,2)),_np.zeros((K,2))
+    res,tot = _np.zeros(K),_np.zeros(K)
+    for k in range(K):
+        S = _np.concatenate([gx[k].ravel(),gy[k].ravel()])/apix
+        a,s,t[k,0],t[k,1] = _np.linalg.lstsq(P,S,rcond=None)[0]
+        M[k] = [[a,-s],[s,a]]
+        res[k] = _np.sqrt(2*((S - P @ _np.array([a,s,*t[k]]))**2).mean())
+        tot[k] = _np.sqrt(2*(S**2).mean())
+    return M,t,res,tot
 
 def tilt_eZYZ(eu):
     """Projection ZYZ angles (degrees, ``(..., 3)``) in the tilt convention of the .tomostxt.
@@ -335,13 +373,15 @@ class Tomograms:
             Path to a ``.tomostxt`` file to load.
         n_tomo : int
             Number of tomograms to allocate (used when filename is None).
+            0 gives an empty container, to fill with :meth:`add_tomogram`.
         n_proj : int
-            Maximum number of projections per tomogram (used when filename is None).
+            Maximum number of projections per tomogram (used when filename is
+            None). It grows as needed in :meth:`add_tomogram`.
         """
         if isinstance(filename, str):
-            self._load(filename) 
+            self._load(filename)
         else:
-            if n_tomo > 0 and n_proj > 0:
+            if n_tomo >= 0 and n_proj >= 0:
                 self._alloc(n_tomo,n_proj)
             else:
                 raise NameError('Invalid input')
@@ -838,6 +878,85 @@ class Tomograms:
             setattr(self,f,_np.concatenate((getattr(self,f),getattr(blank,f)),axis=0))
         self.stack_file = self.stack_file + blank.stack_file
 
+    def add_tomogram(self, tomo_id, stack, tomo_size, tlt=None, xf=None, xtilt=None, defocus=None,
+                     warp_xml=None, pix_size=None, xf_apix=None, tilt_arr=None) -> int:
+        """Fill the next free entry (growing the storage if needed) and return its index.
+
+        Runs, in this order: :meth:`set_stack`; ``pix_size`` over the header
+        (with a warning if they differ); ``tomo_id`` and ``tomo_size``; the
+        geometry, :meth:`set_warp_xml` or :meth:`set_angles`; then
+        :meth:`set_defocus` (after the geometry, which resets
+        :attr:`proj_wgt`). If any step fails the entry is left blank (unset).
+
+        Parameters
+        ----------
+        tomo_id : int
+            Must not be in use by another entry.
+        stack : str
+            Tilt-series stack (MRC).
+        tomo_size : array_like of 3 int
+            Tomogram size (X, Y, Z) in pixels of the stack.
+        tlt, xf, xtilt : str, optional
+            IMOD files for :meth:`set_angles` (``tlt`` or ``tilt_arr`` is
+            needed for the others).
+        defocus : str, optional
+            File for :meth:`set_defocus`.
+        warp_xml : str, optional
+            Warp TiltSeries XML for :meth:`set_warp_xml` (default arguments);
+            excludes ``tlt``, ``xf``, ``xtilt`` and ``defocus``.
+        pix_size : float, optional
+            Stack pixel size in Ångströms, when the header is wrong.
+        xf_apix : float, optional
+            Pixel size of the .xf shifts, when it differs from the stack.
+        tilt_arr : array_like, optional
+            Tilt angles in degrees, one per projection of the stack, in place
+            of ``tlt``.
+
+        Returns
+        -------
+        int
+            Index of the new entry.
+        """
+        if tlt is not None and tilt_arr is not None:
+            raise ValueError('tlt and tilt_arr are exclusive')
+        if tilt_arr is not None:
+            tlt = _np.asarray(tilt_arr,_np.float64)
+        if warp_xml is not None and any(v is not None for v in (tlt,xf,xtilt,defocus)):
+            raise ValueError('warp_xml excludes tlt, tilt_arr, xf, xtilt and defocus')
+        if tlt is None and (xf is not None or xtilt is not None):
+            raise ValueError('xf and xtilt need tlt or tilt_arr')
+        if _np.any(self.tomo_id[self.get_is_set()] == tomo_id):
+            raise ValueError('tomo_id %d is already in use' % tomo_id)
+        K = int(_mrc_info(stack)[0][2])
+        idx = self.get_next_free_idx()
+        if idx < 0:
+            idx = self.n_tomos
+            self.add_empty_tomogram_entries(1,n_proj=K)
+        else:
+            self.add_empty_tomogram_entries(0,n_proj=K)
+        try:
+            self.set_stack(idx,stack)
+            if pix_size is not None:
+                if not _np.isclose(pix_size,self.pix_size[idx],rtol=_APIX_RTOL):
+                    _warnings.warn('%s: header pixel size %.4f A replaced by %.4f A' % (stack,self.pix_size[idx],pix_size),stacklevel=2)
+                self.pix_size[idx] = pix_size
+            self.tomo_id  [idx]   = tomo_id
+            self.tomo_size[idx,:] = _np.asarray(tomo_size,_np.uint32).reshape(3)
+            if warp_xml is not None:
+                self.set_warp_xml(idx,warp_xml)
+            elif tlt is not None:
+                self.set_angles(idx,tlt,xf,xf_apix,xtilt)
+            if defocus is not None:
+                self.set_defocus(idx,defocus)
+        except Exception:
+            blank = Tomograms(n_tomo=1,n_proj=self.n_projs)
+            for f in Tomograms._FIELDS_TOMO + Tomograms._FIELDS_TOMO_3 \
+                   + Tomograms._FIELDS_PROJ_N + Tomograms._FIELDS_PROJ_1:
+                getattr(self,f)[idx] = getattr(blank,f)[0]
+            self.stack_file[idx] = ''
+            raise
+        return idx
+
     @staticmethod
     def _rewrite_paths(tomo_file, out_file, absolute):
         Tomograms._check_filename(tomo_file)
@@ -973,8 +1092,9 @@ class Tomograms:
         ----------
         idx : int
             Tomogram index to update.
-        tlt_filename : str
-            Path to a IMOD .tlt file with one tilt angle per line (degrees).
+        tlt_filename : str or array_like
+            Path to a IMOD .tlt file with one tilt angle per line (degrees),
+            or the angles, one per projection.
         xf_filename : str, optional
             Path to a IMOD .xf alignment transform file.
         xf_apix : float, optional
@@ -990,7 +1110,12 @@ class Tomograms:
         self.proj_scale[idx,:, ] = 1
 
         K   = int(self.num_proj[idx])
-        tlt = _np.atleast_1d(_tlt.read(tlt_filename))
+        if isinstance(tlt_filename,str):
+            tlt = _np.atleast_1d(_tlt.read(tlt_filename))
+        else:
+            tlt = _np.asarray(tlt_filename,_np.float64).ravel()
+            if tlt.size != K:
+                raise ValueError('%d tilt angles for %d projections' % (tlt.size,K))
         self.nominal_tilt_angles[idx, :K] = tlt[:K]
         if (xf_filename is None and xtilt_filename is None):
             self.proj_eZYZ[idx, :K, 1] = tlt[:K]
@@ -1002,14 +1127,103 @@ class Tomograms:
         else:
             xf = _xf.read(xf_filename).reshape(-1,2,3)
         apix = self.pix_size[idx] if xf_apix is None else xf_apix
-        for i in range(K):
-            rot,vec,scl = _xf_geometry(xf[i,:,:2],xf[i,:,2],tlt[i],xtl[i])
+        self._set_xf(idx, tlt, xf[:K,:,:2], xf[:K,:,2], xtl, apix)
+
+    def _set_xf(self, idx, tlt, A, d, xtl, apix):
+        """Per-projection geometry from IMOD .xf blocks ``A`` (K,2,2), ``d`` (K,2) in pixels of size ``apix``."""
+        for i in range(len(tlt)):
+            rot,vec,scl = _xf_geometry(A[i],d[i],tlt[i],xtl[i])
             euler = _np.zeros(3, _np.float32)
             _rotm_euZYZ(euler, rot)
             self.proj_eZYZ [idx, i, :] = tilt_eZYZ(euler * 180.0 / _np.pi)
             self.proj_shift[idx, i, :] = vec*apix
             self.proj_scale[idx, i   ] = scl
             self.proj_wgt  [idx, i,  ] = 1
+
+    def set_warp_xml(self, idx, xml_file, use_grid=True, parse_dose_bfactor=False):
+        """Set geometry, CTF, doses and specimen plane from a Warp TiltSeries XML.
+
+        The stack (:meth:`set_stack`) must hold the XML tilts in the XML order;
+        ``pix_size`` is the stack pixel size (the XML is in Ångströms and µm,
+        so any binning works). The tilt axis (``AxisAngle``) and the offsets
+        (``AxisOffsetX/Y``) become an IMOD .xf on the raw stack and go through
+        :meth:`set_angles`' conversion. With ``use_grid``, ``GridMovementX/Y``
+        is fitted per tilt by a similarity (rotation, isotropic scale, shift:
+        what the per-projection geometry carries exactly) and composed into the
+        .xf. The rest is not carried; an anisotropic stretch, as a tilt change,
+        made TS15001 worse. Defocus per tilt from ``GridCTF*``
+        (µm, U/V = defocus ± delta/2), phase shift from units of π to radians,
+        voltage, Cs and amplitude contrast from ``CTF``, ``Dose`` to
+        :attr:`doses`, ``UseTilt`` to :attr:`proj_wgt`, ``PlaneNormal`` to
+        :attr:`slab_plane` (z0 = 0; on TS15001 the sign matches the depth of the
+        content, the slope 0.133 against 0.178 from the data). With
+        ``parse_dose_bfactor``, :attr:`def_Bfct` gets Warp's dose weighting,
+        B = -4 Å² per e⁻/Å² of ``Dose`` plus ``GridDoseBfacs`` (per tilt, when
+        refined), as Bfct = -B relative to its minimum over the used tilts (a
+        damping of the data, compensated; a common part would only sharpen).
+        Not read: ``GridAngle*``,
+        ``GridVolumeWarp*``, ``GridDoseWeights``, ``MagnificationCorrection``.
+
+        Returns
+        -------
+        dict or None
+            With ``use_grid``: ``grid_rms`` and ``grid_resid`` (K,), the rms of
+            the grid shifts and of what the similarity fit leaves, in Ångströms.
+        """
+        root = _ET.parse(xml_file).getroot()
+        vec = lambda tag: _np.array(root.find(tag).text.split(),_np.float64)
+        tlt = vec('Angles')
+        K = len(tlt)
+        if K != int(self.num_proj[idx]):
+            raise ValueError('%d tilts in %s, %d projections in the stack' % (K,xml_file,self.num_proj[idx]))
+        if root.get('AreAnglesInverted','False').lower() == 'true':
+            raise NotImplementedError('AreAnglesInverted=True is not validated')
+        apix = float(self.pix_size[idx])
+        self.proj_eZYZ [idx,:,:] = 0
+        self.proj_shift[idx,:,:] = 0
+        self.proj_wgt  [idx,:, ] = 0
+        self.proj_scale[idx,:, ] = 1
+        self.nominal_tilt_angles[idx,:K] = tlt
+
+        phi = _np.radians(-vec('AxisAngle'))
+        c,s = _np.cos(phi),_np.sin(phi)
+        A = _np.stack([_np.stack([c,-s],-1),_np.stack([s,c],-1)],-2)
+        d = -_np.einsum('nij,nj->ni',A,_np.stack([vec('AxisOffsetX'),vec('AxisOffsetY')],-1)/apix)
+        info = None
+        gx,gy = _warp_grid(root,'GridMovementX'),_warp_grid(root,'GridMovementY')
+        if use_grid and gx is not None and gx.shape[0] == K:
+            M,t,res,tot = _warp_grid_similarity(gx,gy,self.stack_size[idx,0],self.stack_size[idx,1],apix)
+            d = d + _WARP_GRID_SIGN*_np.einsum('nij,nj->ni',A,t)
+            A = _np.einsum('nij,njk->nik',A,_np.eye(2) + _WARP_GRID_SIGN*M)
+            info = dict(grid_rms=tot*apix,grid_resid=res*apix)
+        self._set_xf(idx,tlt,A,d,_np.zeros(K),apix)
+        use = _np.array([u.lower() == 'true' for u in root.find('UseTilt').text.split()])
+        self.proj_wgt[idx,:K] *= use
+
+        ctf = {p.get('Name'): p.get('Value') for p in root.find('CTF')}
+        def per_tilt(tag,key):
+            g = _warp_grid(root,tag)
+            if g is not None and g.shape[0] == K:
+                return g.reshape(K,-1).mean(1)
+            return _np.full(K,float(ctf[key]))
+        dfc,ddf = per_tilt('GridCTF','Defocus'),per_tilt('GridCTFDefocusDelta','DefocusDelta')
+        self.def_U   [idx,:K] = 1e4*(dfc + 0.5*ddf)
+        self.def_V   [idx,:K] = 1e4*(dfc - 0.5*ddf)
+        self.def_ang [idx,:K] = per_tilt('GridCTFDefocusAngle','DefocusAngle')
+        self.def_phas[idx,:K] = _np.pi*per_tilt('GridCTFPhase','PhaseShift')
+        self.voltage [idx] = float(ctf['Voltage'])
+        self.sph_aber[idx] = float(ctf['Cs'])
+        self.amp_cont[idx] = float(ctf['Amplitude'])
+        self.doses   [idx,:K] = vec('Dose')
+        if parse_dose_bfactor:
+            gb = _warp_grid(root,'GridDoseBfacs')
+            gb = gb.reshape(K,-1).mean(1) if gb is not None and gb.shape[0] == K else 0.0
+            B = _WARP_DOSE_B*self.doses[idx,:K] - gb
+            self.def_Bfct[idx,:K] = B - B[use].min()
+
+        n = _np.array(root.get('PlaneNormal').split(','),_np.float64)
+        self.slab_plane[idx,:] = (_WARP_PLANE_SIGN*-n[0]/n[2],_WARP_PLANE_SIGN*-n[1]/n[2],0.0)
+        return info
 
     def set_defocus(self, idx, def_file, skip_max_res=True):
         """Load CTF defocus parameters from file into a tomogram entry.
