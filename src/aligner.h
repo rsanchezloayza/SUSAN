@@ -1152,7 +1152,7 @@ protected:
             }
         }
 
-        ptr->crowther_limit = 1/tanf( p_tomo->get_angle_step_rad() );
+        ptr->crowther_limit = 1/tanf( p_tomo->get_tilt_step_rad() );
     }
 
     bool check_substack(AliBuffer*ptr) {

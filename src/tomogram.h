@@ -25,6 +25,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <vector>
+#include <algorithm>
 
 #include "datatypes.h"
 #include "memory.h"
@@ -224,21 +226,18 @@ public:
         return pt_stack/pix_size + stk_center;
     }
 
-    float get_angle_step_rad() {
-        float angle_step = 0;
-        int angle_count = 0;
-
-        float prv_ang = 0;
+    /// Mean step (rad) of the sorted tilts of the used projections. The tilt is the angle about y of the beam
+    /// direction R^T z, independent of the in-plane rotation and of the stack order.
+    float get_tilt_step_rad() const {
+        std::vector<float> a;
         for(int j=0;j<num_proj;j++) {
-            float cur_ang = Math::get_Y_angle_rad(R[j]);
-            if( j>0 ) {
-                angle_step += fabs(cur_ang-prv_ang);
-                angle_count++;
-            }
-            prv_ang = cur_ang;
+            if( w[j] > 0 )
+                a.push_back( atan2f(-R[j](2,0),R[j](2,2)) );
         }
-
-        return angle_step/angle_count;
+        if( a.size() < 2 )
+            return 0;
+        std::sort(a.begin(),a.end());
+        return (a.back()-a.front())/(a.size()-1);
     }
 
 protected:
