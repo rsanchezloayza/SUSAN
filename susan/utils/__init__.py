@@ -18,5 +18,6 @@
 
 from . import _functions
 from ._functions import *
+from ._frame_outliers import remove_frame_outliers, remove_stack_outliers
 
-__all__ = _functions.__all__ #.copy()
+__all__ = _functions.__all__ + ['remove_frame_outliers', 'remove_stack_outliers']
