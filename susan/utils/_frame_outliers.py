@@ -206,7 +206,8 @@ def remove_stack_outliers(in_file, out_file, mask_file=None, target=OUTLIER_TARG
         Base seed; frame k uses seed * 1000003 + k (reproducible, independent of n_threads).
     n_threads : int
         Frames processed in parallel; each thread holds a workspace of about 50 bytes per pixel.
-    Other parameters as :func:`remove_frame_outliers`.
+    target, threshold, threshold_grow, blend, noise
+        As :func:`remove_frame_outliers`.
 
     Returns
     -------

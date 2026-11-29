@@ -7,3 +7,4 @@ susan.utils
 
    susan.utils.datatypes.rst
    susan.utils.functions.rst
+   susan.utils.frame_outliers.rst
