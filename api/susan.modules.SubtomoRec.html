@@ -239,12 +239,11 @@
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgMonitor.html">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgN2N.html">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgCore.html">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -361,9 +360,20 @@ exact inverse-Radon weight for the weighted average over the tilts (W
 the sum of the projection weights, dt the mean tilt step in radians);
 the low frequencies relative to the mean do not depend on the box.
 <code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>: the same, flat beyond the Crowther frequency of an
-object of the box size, <code class="docutils literal notranslate"><span class="pre">rho_c</span> <span class="pre">=</span> <span class="pre">1/(box_size*dt)</span></code>.  <code class="docutils literal notranslate"><span class="pre">'none'</span></code>: no
-weight.  The high frequencies are set by <a class="reference internal" href="#susan.modules.SubtomoRec.bandpass_fpix" title="susan.modules.SubtomoRec.bandpass_fpix"><code class="xref py py-attr docutils literal notranslate"><span class="pre">bandpass_fpix</span></code></a>.
-Default: <code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>.</p>
+object of the box size, <code class="docutils literal notranslate"><span class="pre">rho_c</span> <span class="pre">=</span> <span class="pre">1/(box_size*dt)</span></code>.
+<code class="docutils literal notranslate"><span class="pre">'crowther:Y'</span></code>: flat beyond <code class="docutils literal notranslate"><span class="pre">Y</span></code> Fourier pixels of the box instead
+(<code class="docutils literal notranslate"><span class="pre">1/dt</span></code> is <code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>); a lower <code class="docutils literal notranslate"><span class="pre">Y</span></code> raises the low
+frequencies relative to the high ones, as IMOD’s exact filter with a
+large object size.  <code class="docutils literal notranslate"><span class="pre">'exact:Y'</span></code> is an alias.  <code class="docutils literal notranslate"><span class="pre">',sirt:N'</span></code> after
+<code class="docutils literal notranslate"><span class="pre">'crowther'</span></code> / <code class="docutils literal notranslate"><span class="pre">'crowther:Y'</span></code> (<code class="docutils literal notranslate"><span class="pre">'sirt:N'</span></code> alone is
+<code class="docutils literal notranslate"><span class="pre">'crowther,sirt:N'</span></code>): the weight of <code class="docutils literal notranslate"><span class="pre">N</span></code> SIRT iterations,
+<code class="docutils literal notranslate"><span class="pre">(1</span> <span class="pre">-</span> <span class="pre">(1</span> <span class="pre">-</span> <span class="pre">mu)**N)/mu</span></code> with <code class="docutils literal notranslate"><span class="pre">mu</span></code> the inverse of the clipped ramp
+over the box Fourier pixels (<code class="docutils literal notranslate"><span class="pre">W*dt*R</span></code>, at least 1), as IMOD’s
+<code class="docutils literal notranslate"><span class="pre">FakeSIRTiterations</span></code>; it tends to <code class="docutils literal notranslate"><span class="pre">'crowther'</span></code> for large <code class="docutils literal notranslate"><span class="pre">N</span></code>.
+Both trade high-frequency amplitude for less noise: for viewing and
+picking, not for averaging.  <code class="docutils literal notranslate"><span class="pre">'none'</span></code>: no weight.  The high
+frequencies are set by <a class="reference internal" href="#susan.modules.SubtomoRec.bandpass_fpix" title="susan.modules.SubtomoRec.bandpass_fpix"><code class="xref py py-attr docutils literal notranslate"><span class="pre">bandpass_fpix</span></code></a>.  Default:
+<code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>

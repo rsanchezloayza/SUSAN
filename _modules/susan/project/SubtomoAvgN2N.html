@@ -238,12 +238,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvgMonitor.html">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvgN2N.html">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.SubtomoAvgCore.html">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -330,7 +329,7 @@
 <span class="sd">   changes between releases.  Do not rely on this class for production</span>
 <span class="sd">   workflows.</span>
 
-<span class="sd">:class:`SubtomoAvgN2N` extends :class:`~susan.project.SubtomoAvgSched.SubtomoAvgSched`</span>
+<span class="sd">:class:`SubtomoAvgN2N` extends :class:`~susan.project.SubtomoAvg.SubtomoAvg`</span>
 <span class="sd">with Noise2Noise denoising applied after every reconstruction.  The model</span>
 <span class="sd">and trainer are recreated from stored parameters each iteration so that GPU</span>
 <span class="sd">memory is freed between the training step and the next alignment.</span>
@@ -362,12 +361,6 @@
 <span class="sd">        susan.data.Particles.Geom.enable_by_tilt(ptcls, tomos, tilt_deg_max=19)</span>
 <span class="sd">        sta.create_training_dataset(ptcls, fine_tune=True)</span>
 <span class="sd">        susan.io.mrc.write(sta.train_and_denoise(i), sta.path_map(i), sta.pix_size)</span>
-
-<span class="sd">Automated loop via schedulers::</span>
-
-<span class="sd">    sta.bandpass_scheduler       = susan.project.Schedulers.Bandpass.Adaptive(128, max_step=2.5)</span>
-<span class="sd">    sta.iteration_type_scheduler = susan.project.Schedulers.IterationType.Fixed('2D')</span>
-<span class="sd">    sta.run(1, 10)</span>
 <span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">gc</span><span class="w">        </span><span class="k">as</span><span class="w"> </span><span class="nn">_gc</span>
@@ -384,12 +377,12 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">susan.io.mrc</span><span class="w"> </span><span class="kn">import</span> <span class="n">read</span>  <span class="k">as</span> <span class="n">_mrc_read</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">susan.io.mrc</span><span class="w"> </span><span class="kn">import</span> <span class="n">write</span> <span class="k">as</span> <span class="n">_mrc_write</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">susan.project.SubtomoAvgSched</span><span class="w"> </span><span class="kn">import</span> <span class="n">SubtomoAvgSched</span> <span class="k">as</span> <span class="n">_SubtomoAvgSched</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">susan.project.SubtomoAvg</span><span class="w"> </span><span class="kn">import</span> <span class="n">SubtomoAvg</span> <span class="k">as</span> <span class="n">_SubtomoAvg</span>
 
 
 <div class="viewcode-block" id="SubtomoAvgN2N">
 <a class="viewcode-back" href="../../../api/susan.project.SubtomoAvgN2N.html#susan.project.SubtomoAvgN2N.SubtomoAvgN2N">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">SubtomoAvgN2N</span><span class="p">(</span><span class="n">_SubtomoAvgSched</span><span class="p">):</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">SubtomoAvgN2N</span><span class="p">(</span><span class="n">_SubtomoAvg</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Subtomogram averaging with Noise2Noise denoising each iteration.</span>
 
 <span class="sd">    .. warning::</span>
@@ -398,7 +391,7 @@
 <span class="sd">       may change; results have not been broadly validated.  Not recommended</span>
 <span class="sd">       for production workflows.</span>
 
-<span class="sd">    Extends :class:`~susan.project.SubtomoAvgSched.SubtomoAvgSched` by</span>
+<span class="sd">    Extends :class:`~susan.project.SubtomoAvg.SubtomoAvg` by</span>
 <span class="sd">    overriding :meth:`run_postprocessing` to train a</span>
 <span class="sd">    :class:`~susan.ml.Noise2Noise` model on the freshly reconstructed</span>
 <span class="sd">    half-maps and replace the reference map with the denoised output.</span>
@@ -413,7 +406,7 @@
 <span class="sd">    prj_name : str</span>
 <span class="sd">        Project directory.</span>
 <span class="sd">    box_size : int, optional</span>
-<span class="sd">        Box size in pixels.  Reads ``info.prjtxt`` when omitted.</span>
+<span class="sd">        Box size in pixels; omitted: open the existing project.</span>
 <span class="sd">    n2n_arch : str, optional</span>
 <span class="sd">        Backbone architecture: ``'convnet'`` or ``'unet'``.  Default:</span>
 <span class="sd">        ``'convnet'``.</span>
@@ -424,6 +417,8 @@
 <span class="sd">        Number of feature maps per layer.  Default: ``32``.</span>
 <span class="sd">    n2n_loss : str, optional</span>
 <span class="sd">        ``'l1'`` (MAE) or ``'l2'`` (MSE).  Default: ``'l1'``.</span>
+<span class="sd">    overwrite : bool, optional</span>
+<span class="sd">        As :class:`~susan.project.SubtomoAvg.SubtomoAvg`.  Default: ``False``.</span>
 
 <span class="sd">    Attributes</span>
 <span class="sd">    ----------</span>
@@ -464,8 +459,8 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prj_name</span><span class="p">,</span> <span class="n">box_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
                  <span class="n">n2n_arch</span><span class="o">=</span><span class="s1">'convnet'</span><span class="p">,</span> <span class="n">n2n_depth</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span> <span class="n">n2n_n_feat</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
-                 <span class="n">n2n_loss</span><span class="o">=</span><span class="s1">'l1'</span><span class="p">):</span>
-        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">prj_name</span><span class="p">,</span> <span class="n">box_size</span><span class="p">)</span>
+                 <span class="n">n2n_loss</span><span class="o">=</span><span class="s1">'l1'</span><span class="p">,</span> <span class="n">overwrite</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">prj_name</span><span class="p">,</span> <span class="n">box_size</span><span class="p">,</span> <span class="n">overwrite</span><span class="p">)</span>
 
         <span class="c1"># Architecture</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">n2n_arch</span>   <span class="o">=</span> <span class="n">n2n_arch</span>

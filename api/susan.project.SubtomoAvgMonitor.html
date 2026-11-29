@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan.project.SubtomoAvgSched" href="susan.project.SubtomoAvgSched.html"><link rel="prev" title="susan.project.SubtomoAvg" href="susan.project.SubtomoAvg.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan.project.SubtomoAvgN2N" href="susan.project.SubtomoAvgN2N.html"><link rel="prev" title="susan.project.SubtomoAvgRolling" href="susan.project.SubtomoAvgRolling.html">
         <link rel="prefetch" href="../_static/logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo_dark.svg" as="image">
 
@@ -239,12 +239,11 @@
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3 current current-page"><a class="current reference internal" href="#">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgN2N.html">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgCore.html">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -313,44 +312,63 @@
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">susan.project.SubtomoAvg.</span></span><span class="sig-name descname"><span class="pre">SubtomoAvgMonitor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prj_name</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/project/SubtomoAvg.html#SubtomoAvgMonitor"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase" title="susan.project.SubtomoAvg.SubtomoAvgBase"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvgBase</span></code></a></p>
-<p>Read-only monitor for an existing subtomogram averaging project.</p>
+<p>Read-only monitor for an existing subtomogram averaging project (keep-all or rolling, from the slot folders).</p>
 <p>Inherits all path helpers and query methods from
 <a class="reference internal" href="susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase" title="susan.project.SubtomoAvg.SubtomoAvgBase"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvgBase</span></code></a> but has no processing modules and cannot run
-iterations.  Useful for inspection, visualisation, and scripting on
-top of a finished or in-progress project.</p>
+iterations.  <code class="docutils literal notranslate"><span class="pre">project.json</span></code> is reread at every call, so it follows a
+project running in another process.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>prj_name</strong> (<em>str</em>) – Path to an existing project directory.</p>
 </dd>
 </dl>
+<p class="rubric">Project State</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.current">
+<span class="sig-name descname"><span class="pre">current</span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.current" title="Link to this definition">¶</a></dt>
+<dd><p>the seed, the initial files).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>The current iteration (0</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.previous">
+<span class="sig-name descname"><span class="pre">previous</span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.previous" title="Link to this definition">¶</a></dt>
+<dd><p>The parent of <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.current" title="susan.project.SubtomoAvg.SubtomoAvgMonitor.current"><code class="xref py py-attr docutils literal notranslate"><span class="pre">current</span></code></a> when kept, else None.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.history">
+<span class="sig-name descname"><span class="pre">history</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span></span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.history" title="Link to this definition">¶</a></dt>
+<dd><p>Every iteration run, in order: <code class="docutils literal notranslate"><span class="pre">ite</span></code>, <code class="docutils literal notranslate"><span class="pre">type</span></code>, <code class="docutils literal notranslate"><span class="pre">parent</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">dur</span></code> (s), <code class="docutils literal notranslate"><span class="pre">sum</span></code> (solver
+summaries), <code class="docutils literal notranslate"><span class="pre">replaced</span></code> (rerun under the same number), plus <code class="docutils literal notranslate"><span class="pre">abandoned</span></code> (off the current lineage) and
+<code class="docutils literal notranslate"><span class="pre">res_A</span></code> (per class, from fsc.npz at <code class="xref py py-attr docutils literal notranslate"><span class="pre">fsc_threshold</span></code>, 0.143 without it).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.checkpoints">
+<span class="sig-name descname"><span class="pre">checkpoints</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.checkpoints" title="Link to this definition">¶</a></dt>
+<dd><p>Checkpoints, {name: {<code class="docutils literal notranslate"><span class="pre">ite</span></code>, <code class="docutils literal notranslate"><span class="pre">why</span></code> (manual / every / type), <code class="docutils literal notranslate"><span class="pre">on_lineage</span></code>}}.</p>
+</dd></dl>
+
 <p class="rubric">Path Helpers</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_dir">
 <span class="sig-name descname"><span class="pre">iteration_dir</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ite</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_dir" title="Link to this definition">¶</a></dt>
-<dd><p>Return the directory path for iteration <em>ite</em>.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ite</strong> (<em>int</em>)</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">&lt;prj_name&gt;/ite_NNNN/</span></code></p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>str</p>
-</dd>
-</dl>
+<dd><p>Folder of iteration <em>ite</em> (<code class="docutils literal notranslate"><span class="pre">&lt;prj_name&gt;/ite_NNNN/</span></code>; a slot or checkpoint folder in a rolling project,
+where a slot is overwritten two iterations later).</p>
 </dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_files">
 <span class="sig-name descname"><span class="pre">iteration_files</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ite</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">_IterationFiles</span></span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_files" title="Link to this definition">¶</a></dt>
-<dd><p>Return the standard file-path bundle for iteration <em>ite</em>.</p>
+<dd><p>Return the standard file-path bundle for iteration <em>ite</em> (<code class="docutils literal notranslate"><span class="pre">0</span></code>: the initial files).</p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ite</strong> (<em>int</em>) – Use <code class="docutils literal notranslate"><span class="pre">0</span></code> for the initial state.</p>
-</dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p>_IterationFiles</p>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>_IterationFiles</p>
 </dd>
 </dl>
 </dd></dl>
@@ -362,7 +380,7 @@ top of a finished or in-progress project.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>ite</strong> (<em>int</em>)</p></li>
+<li><p><strong>ite</strong> (<em>int</em><em> or </em><em>str</em>)</p></li>
 <li><p><strong>ref</strong> (<em>int</em><em>, </em><em>optional</em>) – 1-based class index (default 1).</p></li>
 </ul>
 </dd>
@@ -427,7 +445,7 @@ top of a finished or in-progress project.</p>
 to this prefix.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">&lt;prj_name&gt;/ite_NNNN/map</span></code></p>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">&lt;iteration</span> <span class="pre">folder&gt;/map</span></code></p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>str</p>
@@ -483,7 +501,8 @@ to this prefix.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.get_fsc">
 <span class="sig-name descname"><span class="pre">get_fsc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ite</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">ndarray</span></span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.get_fsc" title="Link to this definition">¶</a></dt>
-<dd><p>Compute the FSC curve for iteration <em>ite</em>, reference <em>ref</em>.</p>
+<dd><p>FSC curve of iteration <em>ite</em>, reference <em>ref</em>, from <code class="docutils literal notranslate"><span class="pre">fsc.npz</span></code> (any iteration run, abandoned ones
+included).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>numpy.ndarray</p>
@@ -494,13 +513,13 @@ to this prefix.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgMonitor.map_change">
 <span class="sig-name descname"><span class="pre">map_change</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ite</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">float</span></span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.map_change" title="Link to this definition">¶</a></dt>
-<dd><p>L2 norm of the voxel-wise difference between iterations <em>ite</em> and <em>ite-1</em>.</p>
+<dd><p>L2 norm of the voxel-wise difference between iteration <em>ite</em> and its parent.</p>
 <p>Useful as a convergence monitor: a decreasing value indicates the
-reference is stabilising.</p>
+reference is stabilising.  Both iterations must be kept.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>ite</strong> (<em>int</em>) – Iteration number (≥ 1).</p></li>
+<li><p><strong>ite</strong> (<em>int</em><em> or </em><em>str</em>)</p></li>
 <li><p><strong>ref</strong> (<em>int</em><em>, </em><em>optional</em>) – 1-based reference index.  Default: <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p></li>
 </ul>
 </dd>
@@ -519,23 +538,23 @@ reference is stabilising.</p>
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="susan.project.SubtomoAvgSched.html">
+          <a class="next-page" href="susan.project.SubtomoAvgN2N.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">susan.project.SubtomoAvgSched</div>
+                <div class="title">susan.project.SubtomoAvgN2N</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="susan.project.SubtomoAvg.html">
+          <a class="prev-page" href="susan.project.SubtomoAvgRolling.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">susan.project.SubtomoAvg</div>
+                <div class="title">susan.project.SubtomoAvgRolling</div>
                 
               </div>
             </a>
@@ -571,6 +590,10 @@ reference is stabilising.</p>
             <ul>
 <li><a class="reference internal" href="#">susan.project.SubtomoAvgMonitor</a><ul>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor</span></code></a><ul>
+<li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.current"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.current</span></code></a></li>
+<li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.previous"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.previous</span></code></a></li>
+<li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.history"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.history()</span></code></a></li>
+<li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.checkpoints"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.checkpoints()</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_dir"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.iteration_dir()</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_files"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.iteration_files()</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgMonitor.path_map"><code class="docutils literal notranslate"><span class="pre">SubtomoAvgMonitor.path_map()</span></code></a></li>

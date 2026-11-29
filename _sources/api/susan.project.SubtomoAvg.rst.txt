@@ -7,6 +7,7 @@ susan.project.SubtomoAvg
 
    .. rubric:: Iteration Execution
 
+   .. automethod:: run
    .. automethod:: run_iteration
    .. automethod:: execute_iteration
 
@@ -20,6 +21,18 @@ susan.project.SubtomoAvg
    .. automethod:: select_particles
    .. automethod:: run_reconstruction
    .. automethod:: run_postprocessing
+
+   .. rubric:: Checkpoints
+
+   .. automethod:: save_checkpoint
+   .. automethod:: restore
+
+   .. rubric:: Project State
+
+   .. autoattribute:: current
+   .. autoattribute:: previous
+   .. automethod:: history
+   .. automethod:: checkpoints
 
    .. rubric:: Path Helpers
 

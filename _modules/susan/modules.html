@@ -238,12 +238,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvgMonitor.html">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvgN2N.html">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.SubtomoAvgCore.html">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -333,6 +332,32 @@
         <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="s1">'</span><span class="si">%s</span><span class="s1"> with </span><span class="si">%d</span><span class="s1"> references is experimental (not validated on data).'</span> <span class="o">%</span> <span class="p">(</span><span class="n">what</span><span class="p">,</span><span class="n">n</span><span class="p">),</span><span class="n">stacklevel</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
 
 <span class="n">_WBP_HALO_MARGIN</span> <span class="o">=</span> <span class="mi">4</span>   <span class="c1"># pixels added to the projected box extent: KB support (2 per side)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_valid_radial_wgt</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""none, ramp, crowther[:Y] or exact[:Y] (Y &gt; 0), optionally followed by ,sirt:N (N &gt; 0); or sirt:N."""</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s1">','</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">if</span> <span class="n">parts</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s1">'sirt:'</span><span class="p">):</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="n">parts</span><span class="o">.</span><span class="n">pop</span><span class="p">()[</span><span class="mi">5</span><span class="p">:]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">n</span><span class="o">.</span><span class="n">isdigit</span><span class="p">()</span> <span class="ow">and</span> <span class="nb">int</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">parts</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
+    <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">name</span><span class="p">,</span> <span class="n">sep</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">parts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">partition</span><span class="p">(</span><span class="s1">':'</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s1">'none'</span><span class="p">,</span> <span class="s1">'ramp'</span><span class="p">):</span>
+        <span class="k">return</span> <span class="ow">not</span> <span class="n">sep</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s1">','</span><span class="p">))</span> <span class="o">==</span> <span class="mi">1</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s1">'crowther'</span><span class="p">,</span> <span class="s1">'exact'</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">sep</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">True</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_gpu_str</span><span class="p">(</span><span class="n">list_gpus_ids</span><span class="p">):</span>
     <span class="n">gpu_str</span> <span class="o">=</span> <span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span> <span class="nb">str</span><span class="p">(</span><span class="n">num</span><span class="p">)</span> <span class="k">for</span> <span class="n">num</span> <span class="ow">in</span>  <span class="n">list_gpus_ids</span> <span class="p">)</span>
@@ -1190,9 +1215,20 @@
 <span class="sd">        the sum of the projection weights, dt the mean tilt step in radians);</span>
 <span class="sd">        the low frequencies relative to the mean do not depend on the box.</span>
 <span class="sd">        ``'crowther'``: the same, flat beyond the Crowther frequency of an</span>
-<span class="sd">        object of the box size, ``rho_c = 1/(box_size*dt)``.  ``'none'``: no</span>
-<span class="sd">        weight.  The high frequencies are set by :attr:`bandpass_fpix`.</span>
-<span class="sd">        Default: ``'crowther'``.</span>
+<span class="sd">        object of the box size, ``rho_c = 1/(box_size*dt)``.</span>
+<span class="sd">        ``'crowther:Y'``: flat beyond ``Y`` Fourier pixels of the box instead</span>
+<span class="sd">        (``1/dt`` is ``'crowther'``); a lower ``Y`` raises the low</span>
+<span class="sd">        frequencies relative to the high ones, as IMOD's exact filter with a</span>
+<span class="sd">        large object size.  ``'exact:Y'`` is an alias.  ``',sirt:N'`` after</span>
+<span class="sd">        ``'crowther'`` / ``'crowther:Y'`` (``'sirt:N'`` alone is</span>
+<span class="sd">        ``'crowther,sirt:N'``): the weight of ``N`` SIRT iterations,</span>
+<span class="sd">        ``(1 - (1 - mu)**N)/mu`` with ``mu`` the inverse of the clipped ramp</span>
+<span class="sd">        over the box Fourier pixels (``W*dt*R``, at least 1), as IMOD's</span>
+<span class="sd">        ``FakeSIRTiterations``; it tends to ``'crowther'`` for large ``N``.</span>
+<span class="sd">        Both trade high-frequency amplitude for less noise: for viewing and</span>
+<span class="sd">        picking, not for averaging.  ``'none'``: no weight.  The high</span>
+<span class="sd">        frequencies are set by :attr:`bandpass_fpix`.  Default:</span>
+<span class="sd">        ``'crowther'``.</span>
 <span class="sd">    halo : int or str</span>
 <span class="sd">        Extra pixels on each side of the crop.  ``'wbp'`` needs the crop to</span>
 <span class="sd">        cover the projected box at every tilt (about ``(sqrt(2)-1)/2`` of the</span>
@@ -1291,8 +1327,8 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'dfr'</span><span class="p">,</span><span class="s1">'wbp'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid reconstruction mode. Only "dfr" or "wbp" are valid'</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'crowther'</span><span class="p">,</span><span class="s1">'ramp'</span><span class="p">]:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid radial weight. Only "none", "crowther" or "ramp" are valid'</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">_valid_radial_wgt</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid radial weight </span><span class="si">%r</span><span class="s1">. Valid: "none", "ramp", "crowther[:Y]" or "exact[:Y]" (Y &gt; 0), optionally followed by ",sirt:N" (N &gt; 0), or "sirt:N"'</span> <span class="o">%</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span><span class="p">,))</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span> <span class="o">==</span> <span class="s1">'wbp'</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">ctf_correction</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'phase_flip'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'The "wbp" reconstruction supports only the ctf corrections "none" and "phase_flip"'</span><span class="p">)</span>

@@ -9,7 +9,6 @@ susan.project.STA
 
       Retained for **backward compatibility**.  New projects should use
       :class:`~susan.project.SubtomoAvg.SubtomoAvg` (or
-      :class:`~susan.project.SubtomoAvgSched.SubtomoAvgSched` /
       :class:`~susan.project.SubtomoAvgN2N.SubtomoAvgN2N`), which supersede
       this interface.
 

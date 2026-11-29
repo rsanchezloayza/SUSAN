@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan.project.SubtomoAvgBase" href="susan.project.SubtomoAvgBase.html"><link rel="prev" title="susan.project.SubtomoAvgSched" href="susan.project.SubtomoAvgSched.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan.project.SubtomoAvgBase" href="susan.project.SubtomoAvgBase.html"><link rel="prev" title="susan.project.SubtomoAvgMonitor" href="susan.project.SubtomoAvgMonitor.html">
         <link rel="prefetch" href="../_static/logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo_dark.svg" as="image">
 
@@ -239,12 +239,11 @@
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgMonitor.html">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3 current current-page"><a class="current reference internal" href="#">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgCore.html">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -317,8 +316,8 @@ validated.  Do not rely on this class for production workflows.</p>
 </div>
 <dl class="py class">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvgN2N.SubtomoAvgN2N">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">susan.project.SubtomoAvgN2N.</span></span><span class="sig-name descname"><span class="pre">SubtomoAvgN2N</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prj_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">box_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_arch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'convnet'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_depth</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_n_feat</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">32</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_loss</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'l1'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/project/SubtomoAvgN2N.html#SubtomoAvgN2N"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvgN2N.SubtomoAvgN2N" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched" title="susan.project.SubtomoAvgSched.SubtomoAvgSched"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvgSched</span></code></a></p>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">susan.project.SubtomoAvgN2N.</span></span><span class="sig-name descname"><span class="pre">SubtomoAvgN2N</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prj_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">box_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_arch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'convnet'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_depth</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_n_feat</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">32</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n2n_loss</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'l1'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/project/SubtomoAvgN2N.html#SubtomoAvgN2N"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvgN2N.SubtomoAvgN2N" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg" title="susan.project.SubtomoAvg.SubtomoAvg"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvg</span></code></a></p>
 <p>Subtomogram averaging with Noise2Noise denoising each iteration.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
@@ -326,7 +325,7 @@ validated.  Do not rely on this class for production workflows.</p>
 may change; results have not been broadly validated.  Not recommended
 for production workflows.</p>
 </div>
-<p>Extends <a class="reference internal" href="susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched" title="susan.project.SubtomoAvgSched.SubtomoAvgSched"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvgSched</span></code></a> by
+<p>Extends <a class="reference internal" href="susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg" title="susan.project.SubtomoAvg.SubtomoAvg"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvg</span></code></a> by
 overriding <code class="xref py py-meth docutils literal notranslate"><span class="pre">run_postprocessing()</span></code> to train a
 <a class="reference internal" href="susan.ml.Noise2Noise.html#susan.ml.Noise2Noise" title="susan.ml.Noise2Noise"><code class="xref py py-class docutils literal notranslate"><span class="pre">Noise2Noise</span></code></a> model on the freshly reconstructed
 half-maps and replace the reference map with the denoised output.</p>
@@ -338,13 +337,14 @@ training.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>prj_name</strong> (<em>str</em>) – Project directory.</p></li>
-<li><p><strong>box_size</strong> (<em>int</em><em>, </em><em>optional</em>) – Box size in pixels.  Reads <code class="docutils literal notranslate"><span class="pre">info.prjtxt</span></code> when omitted.</p></li>
+<li><p><strong>box_size</strong> (<em>int</em><em>, </em><em>optional</em>) – Box size in pixels; omitted: open the existing project.</p></li>
 <li><p><strong>n2n_arch</strong> (<em>str</em><em>, </em><em>optional</em>) – Backbone architecture: <code class="docutils literal notranslate"><span class="pre">'convnet'</span></code> or <code class="docutils literal notranslate"><span class="pre">'unet'</span></code>.  Default:
 <code class="docutils literal notranslate"><span class="pre">'convnet'</span></code>.</p></li>
 <li><p><strong>n2n_depth</strong> (<em>int</em><em>, </em><em>optional</em>) – For <code class="docutils literal notranslate"><span class="pre">'convnet'</span></code>: total number of blocks. For <code class="docutils literal notranslate"><span class="pre">'unet'</span></code>: number
 of encoder/decoder levels.  Default: <code class="docutils literal notranslate"><span class="pre">6</span></code>.</p></li>
 <li><p><strong>n2n_n_feat</strong> (<em>int</em><em>, </em><em>optional</em>) – Number of feature maps per layer.  Default: <code class="docutils literal notranslate"><span class="pre">32</span></code>.</p></li>
 <li><p><strong>n2n_loss</strong> (<em>str</em><em>, </em><em>optional</em>) – <code class="docutils literal notranslate"><span class="pre">'l1'</span></code> (MAE) or <code class="docutils literal notranslate"><span class="pre">'l2'</span></code> (MSE).  Default: <code class="docutils literal notranslate"><span class="pre">'l1'</span></code>.</p></li>
+<li><p><strong>overwrite</strong> (<em>bool</em><em>, </em><em>optional</em>) – As <a class="reference internal" href="susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg" title="susan.project.SubtomoAvg.SubtomoAvg"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvg</span></code></a>.  Default: <code class="docutils literal notranslate"><span class="pre">False</span></code>.</p></li>
 </ul>
 </dd>
 </dl>
@@ -525,14 +525,14 @@ If <code class="docutils literal notranslate"><span class="pre">False</span></co
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="susan.project.SubtomoAvgSched.html">
+          <a class="prev-page" href="susan.project.SubtomoAvgMonitor.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">susan.project.SubtomoAvgSched</div>
+                <div class="title">susan.project.SubtomoAvgMonitor</div>
                 
               </div>
             </a>

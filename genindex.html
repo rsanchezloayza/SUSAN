@@ -237,12 +237,11 @@
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvgMonitor.html">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvgN2N.html">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.SubtomoAvgCore.html">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="api/susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -308,12 +307,6 @@
   <h2>A</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.AngularSearch.Adaptive">Adaptive (class in susan.project.Schedulers.AngularSearch)</a>
-
-        <ul>
-          <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.Bandpass.Adaptive">(class in susan.project.Schedulers.Bandpass)</a>
-</li>
-        </ul></li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.RunningStats.add">add() (susan.utils._functions.RunningStats method)</a>
 </li>
         <li><a href="api/susan.data.Particles.html#susan.data.Particles.ali_cc">ali_cc (susan.data.Particles attribute)</a>
@@ -338,19 +331,13 @@
         </ul></li>
         <li><a href="api/susan.modules.Aligner.html#susan.modules.Aligner.allow_drift">allow_drift (susan.modules.Aligner attribute)</a>
 </li>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.IterationType.Alternating">Alternating (class in susan.project.Schedulers.IterationType)</a>
+        <li><a href="api/susan.data.Tomograms.html#susan.data.Tomograms.amp_cont">amp_cont (susan.data.Tomograms attribute)</a>
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.AngularSearch.AlternatingConeInplane">AlternatingConeInplane (class in susan.project.Schedulers.AngularSearch)</a>
-</li>
-        <li><a href="api/susan.data.Tomograms.html#susan.data.Tomograms.amp_cont">amp_cont (susan.data.Tomograms attribute)</a>
-</li>
         <li><a href="api/susan.modules.Aligner.html#susan.modules.Aligner.angle_sigma">angle_sigma (susan.modules.Aligner attribute)</a>
 </li>
         <li><a href="api/susan.modules.CtfRefiner.html#susan.modules.CtfRefiner.angles">angles (susan.modules.CtfRefiner attribute)</a>
-</li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.angular_search_scheduler">angular_search_scheduler (susan.project.SubtomoAvgSched.SubtomoAvgSched attribute)</a>
 </li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.angular_step_from_fsc">angular_step_from_fsc() (in module susan.utils._functions)</a>
 </li>
@@ -396,8 +383,6 @@
           <li><a href="api/susan.modules.SubtomoRec.html#susan.modules.SubtomoRec.bandpass_fpix">(susan.modules.SubtomoRec attribute)</a>
 </li>
         </ul></li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.bandpass_scheduler">bandpass_scheduler (susan.project.SubtomoAvgSched.SubtomoAvgSched attribute)</a>
-</li>
         <li><a href="api/susan.project.diagnostics.html#susan.project.diagnostics.bandpass_shell_sweep">bandpass_shell_sweep() (in module susan.project.diagnostics)</a>
 </li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.bin_frame">bin_frame() (in module susan.utils._functions)</a>
@@ -448,11 +433,21 @@
           <li><a href="api/susan.modules.CtfRefiner.html#susan.modules.CtfRefiner.cc_type">(susan.modules.CtfRefiner attribute)</a>
 </li>
         </ul></li>
+        <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.checkpoint_every">checkpoint_every (susan.project.SubtomoAvg.SubtomoAvgRolling attribute)</a>
+</li>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.checkpoints">checkpoints() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.checkpoints">(susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.checkpoints">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.checkpoints">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
+        </ul></li>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.mpi_params.cmd">cmd (susan.utils.datatypes.mpi_params attribute)</a>
 </li>
         <li><a href="api/susan.modules.Aligner.html#susan.modules.Aligner.cone">cone (susan.modules.Aligner attribute)</a>
-</li>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.AngularSearch.ConeOnly">ConeOnly (class in susan.project.Schedulers.AngularSearch)</a>
 </li>
         <li><a href="api/susan.project.SubtomogramGenerator.html#susan.project.Extractor.SubtomogramGenerator.configure_dynamo">configure_dynamo() (susan.project.Extractor.SubtomogramGenerator method)</a>
 </li>
@@ -464,10 +459,10 @@
 </li>
         <li><a href="api/susan.project.SubtomoAvgN2N.html#susan.project.SubtomoAvgN2N.SubtomoAvgN2N.create_training_dataset">create_training_dataset() (susan.project.SubtomoAvgN2N.SubtomoAvgN2N method)</a>
 </li>
-        <li><a href="api/susan.project.ProjectionExtractor.html#susan.project.Extractor.ProjectionExtractor.crop_projections">crop_projections() (susan.project.Extractor.ProjectionExtractor method)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/susan.project.ProjectionExtractor.html#susan.project.Extractor.ProjectionExtractor.crop_projections">crop_projections() (susan.project.Extractor.ProjectionExtractor method)</a>
+</li>
         <li><a href="api/susan.ml.VolumePairs.html#susan.ml.VolumePairs.crop_vol">crop_vol() (susan.ml.VolumePairs method)</a>
 </li>
         <li><a href="api/susan.modules.CropProjection.html#susan.modules.CropProjection">CropProjection (class in susan.modules)</a>
@@ -500,8 +495,16 @@
 </li>
         <li><a href="api/susan.modules.CtfRefiner.html#susan.modules.CtfRefiner">CtfRefiner (class in susan.modules)</a>
 </li>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.IterationType.Cyclic">Cyclic (class in susan.project.Schedulers.IterationType)</a>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.current">current (susan.project.SubtomoAvg.SubtomoAvg attribute)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.current">(susan.project.SubtomoAvg.SubtomoAvgBase attribute)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.current">(susan.project.SubtomoAvg.SubtomoAvgMonitor attribute)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.current">(susan.project.SubtomoAvg.SubtomoAvgRolling attribute)</a>
+</li>
+        </ul></li>
     </ul></td>
   </tr></table>
 </section>
@@ -688,24 +691,16 @@
 </li>
         <li><a href="api/susan.project.Manager.html#susan.project.STA.STA.fitting_from_origin">fitting_from_origin (susan.project.STA.STA attribute)</a>
 </li>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.AngularSearch.Fixed">Fixed (class in susan.project.Schedulers.AngularSearch)</a>
-
-        <ul>
-          <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.Bandpass.Fixed">(class in susan.project.Schedulers.Bandpass)</a>
-</li>
-          <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.IterationType.Fixed">(class in susan.project.Schedulers.IterationType)</a>
-</li>
-        </ul></li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.force_extension">force_extension() (in module susan.utils._functions)</a>
 </li>
         <li><a href="api/susan.modules.SubtomoRec.html#susan.modules.SubtomoRec.format">format (susan.modules.SubtomoRec attribute)</a>
 </li>
         <li><a href="api/susan.ml.Noise2Noise.html#susan.ml.Noise2Noise.forward">forward() (susan.ml.Noise2Noise method)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.fsc_info.fpix">fpix (susan.utils.datatypes.fsc_info attribute)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.fsc_analyse">fsc_analyse() (in module susan.utils._functions)</a>
 </li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.fsc_get">fsc_get() (in module susan.utils._functions)</a>
@@ -759,6 +754,8 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.get_cc">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.get_cc">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.get_extension">get_extension() (in module susan.utils._functions)</a>
 </li>
@@ -771,15 +768,17 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.get_fsc">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.get_fsc">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.io.mrc.html#susan.io.mrc.get_info">get_info() (in module susan.io.mrc)</a>
 </li>
         <li><a href="api/susan.project.Manager.html#susan.project.STA.STA.get_iteration_dir">get_iteration_dir() (susan.project.STA.STA method)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.project.Manager.html#susan.project.STA.STA.get_iteration_files">get_iteration_files() (susan.project.STA.STA method)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.project.Manager.html#susan.project.STA.STA.get_map">get_map() (susan.project.STA.STA method)</a>
 
         <ul>
@@ -789,11 +788,15 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.get_map">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.get_map">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.get_mask">get_mask() (susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
 
         <ul>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.get_mask">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.get_mask">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
         <li><a href="api/susan.data.Particles.Geom.html#susan.data._PtclsGeom.PtclsGeom.get_min_distance">get_min_distance() (susan.data._PtclsGeom.PtclsGeom static method)</a>
@@ -816,6 +819,8 @@
           <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.get_ptcls">(susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.get_ptcls">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.get_ptcls">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
         <li><a href="api/susan.data.Particles.html#susan.data.Particles.grid_2d">grid_2d() (susan.data.Particles static method)</a>
@@ -842,14 +847,14 @@
 </li>
         <li><a href="api/susan.data.Particles.html#susan.data.Particles.halfsets_even_odd">halfsets_even_odd() (susan.data.Particles method)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.modules.Aligner.html#susan.modules.Aligner.halfsets_independ">halfsets_independ (susan.modules.Aligner attribute)</a>
 
         <ul>
           <li><a href="api/susan.modules.CtfRefiner.html#susan.modules.CtfRefiner.halfsets_independ">(susan.modules.CtfRefiner attribute)</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.data.Particles.html#susan.data.Particles.halfsets_randomize">halfsets_randomize() (susan.data.Particles method)</a>
 </li>
         <li><a href="api/susan.modules.SubtomoRec.html#susan.modules.SubtomoRec.halo">halo (susan.modules.SubtomoRec attribute)</a>
@@ -858,6 +863,16 @@
 </li>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.bandpass.highpass">highpass (susan.utils.datatypes.bandpass attribute)</a>
 </li>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.history">history() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.history">(susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.history">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.history">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
+        </ul></li>
     </ul></td>
   </tr></table>
 </section>
@@ -890,8 +905,6 @@
         </ul></li>
         <li><a href="api/susan.modules.Aligner.html#susan.modules.Aligner.inplane">inplane (susan.modules.Aligner attribute)</a>
 </li>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.AngularSearch.InplaneOnly">InplaneOnly (class in susan.project.Schedulers.AngularSearch)</a>
-</li>
         <li><a href="api/susan.ml.Noise2Noise.html#susan.ml.Noise2Noise.input_device">input_device() (susan.ml.Noise2Noise method)</a>
 </li>
         <li><a href="api/susan.modules.Averager.html#susan.modules.Averager.inversion">inversion (susan.modules.Averager attribute)</a>
@@ -902,14 +915,14 @@
         </ul></li>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.inversion_params">inversion_params (class in susan.utils.datatypes)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.modules.CropProjection.html#susan.modules.CropProjection.invert_contrast">invert_contrast (susan.modules.CropProjection attribute)</a>
 
         <ul>
           <li><a href="api/susan.modules.SubtomoRec.html#susan.modules.SubtomoRec.invert_contrast">(susan.modules.SubtomoRec attribute)</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.is_even">is_even() (in module susan.utils._functions)</a>
 </li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.is_extension">is_extension() (in module susan.utils._functions)</a>
@@ -925,6 +938,8 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_dir">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.iteration_dir">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.iteration_files">iteration_files() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
 
@@ -933,6 +948,8 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.iteration_files">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.iteration_files">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.project.Manager.html#susan.project.STA.STA.iteration_type">iteration_type (susan.project.STA.STA attribute)</a>
 
@@ -940,8 +957,6 @@
           <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.iteration_type">(susan.project.SubtomoAvg.SubtomoAvg attribute)</a>
 </li>
         </ul></li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.iteration_type_scheduler">iteration_type_scheduler (susan.project.SubtomoAvgSched.SubtomoAvgSched attribute)</a>
-</li>
     </ul></td>
   </tr></table>
 </section>
@@ -1012,18 +1027,14 @@
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.ml.Noise2NoiseTrainer.html#susan.ml.Noise2NoiseTrainer.mace_step">mace_step() (susan.ml.Noise2NoiseTrainer method)</a>
 </li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.make_2d_refinement">make_2d_refinement() (susan.project.SubtomoAvgSched.SubtomoAvgSched class method)</a>
-</li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.make_3d_refinement">make_3d_refinement() (susan.project.SubtomoAvgSched.SubtomoAvgSched class method)</a>
-</li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.make_mixed_ctf_2d">make_mixed_ctf_2d() (susan.project.SubtomoAvgSched.SubtomoAvgSched class method)</a>
-</li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.map_change">map_change() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
 
         <ul>
           <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.map_change">(susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.map_change">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.map_change">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.map_filter">map_filter (susan.project.SubtomoAvg.SubtomoAvg attribute)</a>
@@ -1046,10 +1057,10 @@
 </li>
         <li><a href="api/susan.ml.VolumePairs.html#susan.ml.VolumePairs.max_vol">max_vol (susan.ml.VolumePairs attribute)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.ml.VolumePairs.html#susan.ml.VolumePairs.min_mask_value">min_mask_value (susan.ml.VolumePairs attribute)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.range_params.min_val">min_val (susan.utils.datatypes.range_params attribute)</a>
 </li>
         <li>
@@ -1228,6 +1239,8 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.path_halfmap">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.path_halfmap">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.path_map">path_map() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
 
@@ -1235,6 +1248,8 @@
           <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.path_map">(susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.path_map">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.path_map">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.path_map_rec">path_map_rec() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
@@ -1252,6 +1267,8 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.path_mask">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.path_mask">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.path_ptcls">path_ptcls() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
 
@@ -1260,6 +1277,8 @@
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.path_ptcls">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
 </li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.path_ptcls">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.path_refstxt">path_refstxt() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
 
@@ -1267,6 +1286,8 @@
           <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.path_refstxt">(susan.project.SubtomoAvg.SubtomoAvgBase method)</a>
 </li>
           <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.path_refstxt">(susan.project.SubtomoAvg.SubtomoAvgMonitor method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.path_refstxt">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
     </ul></td>
@@ -1289,6 +1310,16 @@
 </li>
         <li><a href="api/susan.ml.Noise2NoiseTrainer.html#susan.ml.Noise2NoiseTrainer.predict">predict() (susan.ml.Noise2NoiseTrainer method)</a>
 </li>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.previous">previous (susan.project.SubtomoAvg.SubtomoAvg attribute)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase.previous">(susan.project.SubtomoAvg.SubtomoAvgBase attribute)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgMonitor.html#susan.project.SubtomoAvg.SubtomoAvgMonitor.previous">(susan.project.SubtomoAvg.SubtomoAvgMonitor attribute)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.previous">(susan.project.SubtomoAvg.SubtomoAvgRolling attribute)</a>
+</li>
+        </ul></li>
         <li><a href="api/susan.data.Particles.html#susan.data.Particles.prj_cc">prj_cc (susan.data.Particles attribute)</a>
 </li>
         <li><a href="api/susan.data.Particles.html#susan.data.Particles.prj_eu">prj_eu (susan.data.Particles attribute)</a>
@@ -1334,8 +1365,6 @@
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.radial_average">radial_average() (in module susan.utils._functions)</a>
 </li>
         <li><a href="api/susan.modules.SubtomoRec.html#susan.modules.SubtomoRec.radial_wgt">radial_wgt (susan.modules.SubtomoRec attribute)</a>
-</li>
-        <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.Bandpass.Ramp">Ramp (class in susan.project.Schedulers.Bandpass)</a>
 </li>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.range_params">range_params (class in susan.utils.datatypes)</a>
 </li>
@@ -1385,28 +1414,26 @@
 </li>
         <li><a href="api/susan.utils.frame_outliers.html#susan.utils._frame_outliers.remove_frame_outliers">remove_frame_outliers() (in module susan.utils._frame_outliers)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.utils.frame_outliers.html#susan.utils._frame_outliers.remove_stack_outliers">remove_stack_outliers() (in module susan.utils._frame_outliers)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.fsc_info.res">res (susan.utils.datatypes.fsc_info attribute)</a>
 </li>
         <li><a href="api/susan.ml.VolumePairs.html#susan.ml.VolumePairs.reset">reset() (susan.ml.VolumePairs method)</a>
-
-        <ul>
-          <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.AngularSearch.AlternatingConeInplane.reset">(susan.project.Schedulers.AngularSearch.AlternatingConeInplane method)</a>
 </li>
-          <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.IterationType.Alternating.reset">(susan.project.Schedulers.IterationType.Alternating method)</a>
-</li>
-          <li><a href="api/susan.project.Schedulers.html#susan.project.Schedulers.IterationType.Cyclic.reset">(susan.project.Schedulers.IterationType.Cyclic method)</a>
-</li>
-        </ul></li>
         <li><a href="api/susan.ml.Noise2Noise.html#susan.ml.Noise2Noise.reset_weights">reset_weights() (susan.ml.Noise2Noise method)</a>
 </li>
         <li><a href="api/susan.modules.CtfEstimator.html#susan.modules.CtfEstimator.resolution_max">resolution_max (susan.modules.CtfEstimator attribute)</a>
 </li>
         <li><a href="api/susan.modules.CtfEstimator.html#susan.modules.CtfEstimator.resolution_thres">resolution_thres (susan.modules.CtfEstimator attribute)</a>
 </li>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.restore">restore() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.restore">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
+</li>
+        </ul></li>
         <li><a href="api/susan.project.Manager.html#susan.project.STA.STA.reweight_classification">reweight_classification (susan.project.STA.STA attribute)</a>
 
         <ul>
@@ -1421,8 +1448,12 @@
 </li>
         <li><a href="api/susan.utils.functions.html#susan.utils._functions.rotm_to_euZYZ">rotm_to_euZYZ() (in module susan.utils._functions)</a>
 </li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched.run">run() (susan.project.SubtomoAvgSched.SubtomoAvgSched method)</a>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.run">run() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.run">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
+        </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.run_estimation">run_estimation() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
 
         <ul>
@@ -1433,6 +1464,8 @@
 
         <ul>
           <li><a href="api/susan.project.SubtomoAvgCore.html#susan.project.SubtomoAvg.SubtomoAvgCore.run_iteration">(susan.project.SubtomoAvg.SubtomoAvgCore method)</a>
+</li>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.run_iteration">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.run_postprocessing">run_postprocessing() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
@@ -1469,6 +1502,12 @@
           <li><a href="api/susan.ml.Noise2Noise.html#susan.ml.Noise2Noise.save">(susan.ml.Noise2Noise method)</a>
 </li>
           <li><a href="api/susan.ml.Noise2NoiseTrainer.html#susan.ml.Noise2NoiseTrainer.save">(susan.ml.Noise2NoiseTrainer method)</a>
+</li>
+        </ul></li>
+        <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.save_checkpoint">save_checkpoint() (susan.project.SubtomoAvg.SubtomoAvg method)</a>
+
+        <ul>
+          <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling.save_checkpoint">(susan.project.SubtomoAvg.SubtomoAvgRolling method)</a>
 </li>
         </ul></li>
         <li><a href="api/susan.project.SubtomoAvg.html#susan.project.SubtomoAvg.SubtomoAvg.save_raw_map">save_raw_map (susan.project.SubtomoAvg.SubtomoAvg attribute)</a>
@@ -1545,10 +1584,10 @@
 </li>
         <li><a href="api/susan.data.Tomograms.html#susan.data.Tomograms.sph_aber">sph_aber (susan.data.Tomograms attribute)</a>
 </li>
-        <li><a href="api/susan.modules.Averager.html#susan.modules.Averager.splat_gain">splat_gain (susan.modules.Averager attribute)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/susan.modules.Averager.html#susan.modules.Averager.splat_gain">splat_gain (susan.modules.Averager attribute)</a>
+</li>
         <li><a href="api/susan.utils.datatypes.html#susan.utils.datatypes.ssnr">ssnr (class in susan.utils.datatypes)</a>
 
         <ul>
@@ -1597,7 +1636,7 @@
 </li>
         <li><a href="api/susan.project.SubtomoAvgN2N.html#susan.project.SubtomoAvgN2N.SubtomoAvgN2N">SubtomoAvgN2N (class in susan.project.SubtomoAvgN2N)</a>
 </li>
-        <li><a href="api/susan.project.SubtomoAvgSched.html#susan.project.SubtomoAvgSched.SubtomoAvgSched">SubtomoAvgSched (class in susan.project.SubtomoAvgSched)</a>
+        <li><a href="api/susan.project.SubtomoAvgRolling.html#susan.project.SubtomoAvg.SubtomoAvgRolling">SubtomoAvgRolling (class in susan.project.SubtomoAvg)</a>
 </li>
         <li><a href="api/susan.project.SubtomogramGenerator.html#susan.project.Extractor.SubtomogramGenerator">SubtomogramGenerator (class in susan.project.Extractor)</a>
 </li>

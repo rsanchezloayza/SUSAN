@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan.project.Schedulers" href="susan.project.Schedulers.html"><link rel="prev" title="susan.project.SubtomoAvgBase" href="susan.project.SubtomoAvgBase.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan.project.diagnostics" href="susan.project.diagnostics.html"><link rel="prev" title="susan.project.SubtomoAvgBase" href="susan.project.SubtomoAvgBase.html">
         <link rel="prefetch" href="../_static/logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo_dark.svg" as="image">
 
@@ -239,12 +239,11 @@
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomogramGenerator.html">susan.project.SubtomogramGenerator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.ProjectionExtractor.html">susan.project.ProjectionExtractor</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvg.html">susan.project.SubtomoAvg</a></li>
+<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgRolling.html">susan.project.SubtomoAvgRolling</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgMonitor.html">susan.project.SubtomoAvgMonitor</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgSched.html">susan.project.SubtomoAvgSched</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgN2N.html">susan.project.SubtomoAvgN2N</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.SubtomoAvgBase.html">susan.project.SubtomoAvgBase</a></li>
 <li class="toctree-l3 current current-page"><a class="current reference internal" href="#">susan.project.SubtomoAvgCore</a></li>
-<li class="toctree-l3"><a class="reference internal" href="susan.project.Schedulers.html">susan.project.Schedulers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.project.diagnostics.html">susan.project.diagnostics</a></li>
 </ul>
 </li>
@@ -311,7 +310,7 @@
 <h1>susan.project.SubtomoAvgCore<a class="headerlink" href="#susan-project-subtomoavgcore" title="Link to this heading">¶</a></h1>
 <dl class="py class">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgCore">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">susan.project.SubtomoAvg.</span></span><span class="sig-name descname"><span class="pre">SubtomoAvgCore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prj_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">box_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/project/SubtomoAvg.html#SubtomoAvgCore"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgCore" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">susan.project.SubtomoAvg.</span></span><span class="sig-name descname"><span class="pre">SubtomoAvgCore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prj_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">box_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/project/SubtomoAvg.html#SubtomoAvgCore"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgCore" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="susan.project.SubtomoAvgBase.html#susan.project.SubtomoAvg.SubtomoAvgBase" title="susan.project.SubtomoAvg.SubtomoAvgBase"><code class="xref py py-class docutils literal notranslate"><span class="pre">SubtomoAvgBase</span></code></a></p>
 <p>Pipeline layer: overridable steps between project setup and output.</p>
 <p>Concrete subclasses implement <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvgCore.run_estimation" title="susan.project.SubtomoAvg.SubtomoAvgCore.run_estimation"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run_estimation()</span></code></a>,
@@ -332,21 +331,24 @@ relevant method rather than using this class directly.</p>
 <p class="rubric">Iteration Execution</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvgCore.setup_iteration">
-<span class="sig-name descname"><span class="pre">setup_iteration</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ite</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">_IterationFiles</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">_IterationFiles</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/susan/project/SubtomoAvg.html#SubtomoAvgCore.setup_iteration"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgCore.setup_iteration" title="Link to this definition">¶</a></dt>
-<dd><p>Create the iteration directory and validate previous outputs.</p>
+<span class="sig-name descname"><span class="pre">setup_iteration</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ite</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">parent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">_IterationFiles</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">_IterationFiles</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/susan/project/SubtomoAvg.html#SubtomoAvgCore.setup_iteration"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvgCore.setup_iteration" title="Link to this definition">¶</a></dt>
+<dd><p>Create the iteration directory and validate the parent’s outputs.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ite</strong> (<em>int</em>) – Iteration number (≥ 1).</p>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ite</strong> (<em>int</em>) – Iteration number (≥ 1).</p></li>
+<li><p><strong>parent</strong> (<em>int</em><em> or </em><em>str</em><em>, </em><em>optional</em>) – The iteration it starts from (default <code class="docutils literal notranslate"><span class="pre">ite</span> <span class="pre">-</span> <span class="pre">1</span></code>).</p></li>
+</ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(cur,</span> <span class="pre">prv)</span></code> — <code class="xref py py-class docutils literal notranslate"><span class="pre">_IterationFiles</span></code> for this and the
-previous iteration.</p>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(cur,</span> <span class="pre">prv)</span></code> — <code class="xref py py-class docutils literal notranslate"><span class="pre">_IterationFiles</span></code> for this iteration and
+its parent.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>tuple</p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>NameError</strong> – If the previous iteration’s files are missing.</p>
+<dd class="field-even"><p><strong>NameError</strong> – If the parent’s files are missing.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -439,12 +441,12 @@ previous iteration.</p>
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="susan.project.Schedulers.html">
+          <a class="next-page" href="susan.project.diagnostics.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">susan.project.Schedulers</div>
+                <div class="title">susan.project.diagnostics</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>

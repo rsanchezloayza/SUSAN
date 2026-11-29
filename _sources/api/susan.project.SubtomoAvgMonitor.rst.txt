@@ -5,6 +5,13 @@ susan.project.SubtomoAvgMonitor
    :show-inheritance:
    :no-members:
 
+   .. rubric:: Project State
+
+   .. autoattribute:: current
+   .. autoattribute:: previous
+   .. automethod:: history
+   .. automethod:: checkpoints
+
    .. rubric:: Path Helpers
 
    .. automethod:: iteration_dir
