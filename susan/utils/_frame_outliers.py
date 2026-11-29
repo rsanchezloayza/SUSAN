@@ -30,7 +30,7 @@ __all__ = ['remove_frame_outliers', 'remove_stack_outliers']
 OUTLIER_THRESHOLD = 6.0          # seed: robust z of a band beyond this
 OUTLIER_THRESHOLD_GROW = 4.0     # region growing down to this
 OUTLIER_PASSES = 2               # second pass: statistics without the first detections
-OUTLIER_DILATE = 1               # px added around each region
+OUTLIER_MARGIN_PX = 1            # default px added around each region
 OUTLIER_SCALE_MAX_FRAC = 1.0 / 16  # largest scale: this fraction of the short frame side
 OUTLIER_SCALE_MIN_MAX = 4.0      # ... but at least this (px)
 OUTLIER_TARGET = 2.0             # regions scaled to this robust z (0: removed)
@@ -105,7 +105,7 @@ class _Remover:
         self.scales, self.blurs = _scales(H, W)
         self._nonoise = np.zeros((0, 0), np.float32)
 
-    def run(self, x, out, mask_out, target, threshold, threshold_grow, bright_max_scale, blend, noise, seed,
+    def run(self, x, out, mask_out, target, threshold, threshold_grow, bright_max_scale, margin, blend, noise, seed,
             background, background_sigma):
         c = self.core
         if bright_max_scale is None:
@@ -114,7 +114,7 @@ class _Remover:
             n_bright = 0
         else:
             n_bright = int(np.sum(self.scales <= bright_max_scale))
-        c.detect(x, self.scales, self.blurs, n_bright, threshold, threshold_grow, OUTLIER_PASSES, OUTLIER_DILATE,
+        c.detect(x, self.scales, self.blurs, n_bright, threshold, threshold_grow, OUTLIER_PASSES, max(int(margin), 0),
                  BG_SIGMA0, BG_WMIN)
         c.gain(target, blend, OUTLIER_GAIN_SNAP)
         c.background(BG_SIGMA0, BG_WMIN, NOISE_SD_CAP)
@@ -129,8 +129,8 @@ class _Remover:
 
 def remove_frame_outliers(frame, target=OUTLIER_TARGET, threshold=OUTLIER_THRESHOLD,
                           threshold_grow=OUTLIER_THRESHOLD_GROW, bright_max_scale=OUTLIER_BRIGHT_MAX_PX,
-                          blend=OUTLIER_BLEND, noise=True, seed=0, background=None, background_sigma=None,
-                          return_mask=False):
+                          margin=OUTLIER_MARGIN_PX, blend=OUTLIER_BLEND, noise=True, seed=0, background=None,
+                          background_sigma=None, return_mask=False):
     """Suppress outliers in one 2D frame: gold beads, metal specks, ice and dense deposits, hot pixels.
 
     Detection is a two-sided multi-scale band-pass (gaussian of scale s minus scale 2s, s = 0, 1, 1.5, 2, 3, ...
@@ -150,6 +150,9 @@ def remove_frame_outliers(frame, target=OUTLIER_TARGET, threshold=OUTLIER_THRESH
         Seed and region-growing robust z.
     bright_max_scale : float or None
         Bright outliers only at scales up to this (px); None: all scales, negative: dark outliers only.
+    margin : int
+        Pixels added around each region (round), e.g. to include the bright halo around gold beads that is too
+        weak to join the region.  Default 1.
     blend : float
         Width (px) of the gain transition.
     noise : bool
@@ -177,13 +180,13 @@ def remove_frame_outliers(frame, target=OUTLIER_TARGET, threshold=OUTLIER_THRESH
         raise ValueError('frame must be 2D')
     out = np.empty_like(x)
     mask = np.empty(x.shape, np.int8) if return_mask else None
-    _Remover(*x.shape).run(x, out, mask, target, threshold, threshold_grow, bright_max_scale, blend, noise, seed,
-                           background, background_sigma)
+    _Remover(*x.shape).run(x, out, mask, target, threshold, threshold_grow, bright_max_scale, margin, blend, noise,
+                           seed, background, background_sigma)
     return (out, mask) if return_mask else out
 
 
 def remove_stack_outliers(in_file, out_file, mask_file=None, target=OUTLIER_TARGET, threshold=OUTLIER_THRESHOLD,
-                          threshold_grow=OUTLIER_THRESHOLD_GROW, bright_max_A=OUTLIER_BRIGHT_MAX_A,
+                          threshold_grow=OUTLIER_THRESHOLD_GROW, bright_max_A=OUTLIER_BRIGHT_MAX_A, margin_A=None,
                           blend=OUTLIER_BLEND, noise=True, seed=0, background=None, background_A=BACKGROUND_A,
                           pix_size=None, n_threads=1, verbose=1):
     """:func:`remove_frame_outliers` on every frame of an MRC stack, streamed frame by frame.
@@ -196,6 +199,9 @@ def remove_stack_outliers(in_file, out_file, mask_file=None, target=OUTLIER_TARG
         If set, the outlier masks are written there (int8, 0/1).
     bright_max_A : float or None
         Bright outliers only at scales up to this (A); None: all scales, negative: dark only.
+    margin_A : float or None
+        Margin (A) added around each region, as ``margin`` of :func:`remove_frame_outliers`; None: 1 px.  About
+        15 A covers the bright halo around 10 nm gold beads (EMPIAR-10164 TS_01, 1.35 A/px).
     background : {None, 'flatten', 'highpass'}
         Remove a local background from the result, as :func:`remove_frame_outliers`.
     background_A : float
@@ -223,6 +229,7 @@ def remove_stack_outliers(in_file, out_file, mask_file=None, target=OUTLIER_TARG
         raise ValueError('pixel size unknown, set pix_size')
     bright = None if bright_max_A is None else (bright_max_A / pix if bright_max_A >= 0 else -1.0)
     bg_sigma = background_A / pix if background else None
+    margin = OUTLIER_MARGIN_PX if margin_A is None else int(round(margin_A / pix))
     mrc.create(out_file, (K, H, W), np.float32, apix=apix)
     if mask_file:
         mrc.create(mask_file, (K, H, W), np.int8, apix=apix)
@@ -240,8 +247,8 @@ def remove_stack_outliers(in_file, out_file, mask_file=None, target=OUTLIER_TARG
             local.mask = np.empty((H, W), np.int8) if mask_file else None
         mrc.read_slices(in_file, k, k + 1, out=local.buf)
         x = np.ascontiguousarray(local.buf[0], dtype=np.float32)
-        n_reg[k] = local.rem.run(x, local.out, local.mask, target, threshold, threshold_grow, bright, blend, noise,
-                                 seed * 1000003 + k, background, bg_sigma)
+        n_reg[k] = local.rem.run(x, local.out, local.mask, target, threshold, threshold_grow, bright, margin, blend,
+                                 noise, seed * 1000003 + k, background, bg_sigma)
         mrc.write_slices(out_file, local.out, k)
         if mask_file:
             mrc.write_slices(mask_file, local.mask, k)

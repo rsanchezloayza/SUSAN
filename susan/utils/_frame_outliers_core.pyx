@@ -293,7 +293,8 @@ cdef class FrameOutliersCore:
                     Z1[p] = z
 
     cdef void _grow(self, const float* Z, float sgn, double T, double Tlo, u8* out, int dil) noexcept nogil:
-        """Regions of sgn*Z > Tlo holding a pixel > T (4-connected, valid pixels), dilated by dil (cross)."""
+        """Regions of sgn*Z > Tlo holding a pixel > T (4-connected, valid pixels), dilated by dil px (cross and
+        square steps alternating: an octagon, close to a disk)."""
         cdef Py_ssize_t H = self.H, W = self.W, N = self.N, p, q, head = 0, tail = 0, i, j
         cdef int* Q = &self.queue[0]
         cdef const u8* vd = &self.valid[0]
@@ -334,6 +335,9 @@ cdef class FrameOutliersCore:
                 i = p // W
                 j = p - i * W
                 if (i > 0 and tmp[p - W]) or (i < H - 1 and tmp[p + W]) or (j > 0 and tmp[p - 1]) or (j < W - 1 and tmp[p + 1]):
+                    out[p] = 1
+                elif it % 2 == 1 and ((i > 0 and ((j > 0 and tmp[p - W - 1]) or (j < W - 1 and tmp[p - W + 1]))) or
+                                      (i < H - 1 and ((j > 0 and tmp[p + W - 1]) or (j < W - 1 and tmp[p + W + 1])))):
                     out[p] = 1
 
     def detect(self, float[:, ::1] x, double[::1] scales, double[::1] blurs, int n_bright, double T, double Tlo,
