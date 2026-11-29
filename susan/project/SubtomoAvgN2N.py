@@ -27,7 +27,7 @@
    changes between releases.  Do not rely on this class for production
    workflows.
 
-:class:`SubtomoAvgN2N` extends :class:`~susan.project.SubtomoAvgSched.SubtomoAvgSched`
+:class:`SubtomoAvgN2N` extends :class:`~susan.project.SubtomoAvg.SubtomoAvg`
 with Noise2Noise denoising applied after every reconstruction.  The model
 and trainer are recreated from stored parameters each iteration so that GPU
 memory is freed between the training step and the next alignment.
@@ -59,12 +59,6 @@ Typical manual loop::
         susan.data.Particles.Geom.enable_by_tilt(ptcls, tomos, tilt_deg_max=19)
         sta.create_training_dataset(ptcls, fine_tune=True)
         susan.io.mrc.write(sta.train_and_denoise(i), sta.path_map(i), sta.pix_size)
-
-Automated loop via schedulers::
-
-    sta.bandpass_scheduler       = susan.project.Schedulers.Bandpass.Adaptive(128, max_step=2.5)
-    sta.iteration_type_scheduler = susan.project.Schedulers.IterationType.Fixed('2D')
-    sta.run(1, 10)
 """
 
 import gc        as _gc
@@ -81,10 +75,10 @@ from os.path import exists as _file_exists
 from susan.io.mrc import read  as _mrc_read
 from susan.io.mrc import write as _mrc_write
 
-from susan.project.SubtomoAvgSched import SubtomoAvgSched as _SubtomoAvgSched
+from susan.project.SubtomoAvg import SubtomoAvg as _SubtomoAvg
 
 
-class SubtomoAvgN2N(_SubtomoAvgSched):
+class SubtomoAvgN2N(_SubtomoAvg):
     """Subtomogram averaging with Noise2Noise denoising each iteration.
 
     .. warning::
@@ -93,7 +87,7 @@ class SubtomoAvgN2N(_SubtomoAvgSched):
        may change; results have not been broadly validated.  Not recommended
        for production workflows.
 
-    Extends :class:`~susan.project.SubtomoAvgSched.SubtomoAvgSched` by
+    Extends :class:`~susan.project.SubtomoAvg.SubtomoAvg` by
     overriding :meth:`run_postprocessing` to train a
     :class:`~susan.ml.Noise2Noise` model on the freshly reconstructed
     half-maps and replace the reference map with the denoised output.
@@ -108,7 +102,7 @@ class SubtomoAvgN2N(_SubtomoAvgSched):
     prj_name : str
         Project directory.
     box_size : int, optional
-        Box size in pixels.  Reads ``info.prjtxt`` when omitted.
+        Box size in pixels; omitted: open the existing project.
     n2n_arch : str, optional
         Backbone architecture: ``'convnet'`` or ``'unet'``.  Default:
         ``'convnet'``.
@@ -119,6 +113,8 @@ class SubtomoAvgN2N(_SubtomoAvgSched):
         Number of feature maps per layer.  Default: ``32``.
     n2n_loss : str, optional
         ``'l1'`` (MAE) or ``'l2'`` (MSE).  Default: ``'l1'``.
+    overwrite : bool, optional
+        As :class:`~susan.project.SubtomoAvg.SubtomoAvg`.  Default: ``False``.
 
     Attributes
     ----------
@@ -159,8 +155,8 @@ class SubtomoAvgN2N(_SubtomoAvgSched):
 
     def __init__(self, prj_name, box_size=None,
                  n2n_arch='convnet', n2n_depth=6, n2n_n_feat=32,
-                 n2n_loss='l1'):
-        super().__init__(prj_name, box_size)
+                 n2n_loss='l1', overwrite=False):
+        super().__init__(prj_name, box_size, overwrite)
 
         # Architecture
         self.n2n_arch   = n2n_arch

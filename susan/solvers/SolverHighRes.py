@@ -96,6 +96,7 @@ class SolverHighRes:
         self.b_tilt       = False
         self.verbosity    = 0
         self.used         = {}
+        self.last_summary = None
 
     # ------------------------------------------------------------------
     # Public
@@ -218,6 +219,7 @@ class SolverHighRes:
                     if m.any():
                         keep[m & (P.ali_cc[i] < _np.quantile(P.ali_cc[i, m], 1 - cc_threshold))] = False
             P = P[keep]
+        self.last_summary = dict(n_ptcl=int(P.n_ptcl), **self.used)
         if self.verbosity:
             print('    High resolution particles: %d, weights %s, B_tilt %s, B_shift %s, max_res %s.' % (
                 P.n_ptcl, self.used['weights'] or 'input', 'yes' if self.used['b_tilt'] else 'no',

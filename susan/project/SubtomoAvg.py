@@ -36,9 +36,27 @@ from susan.io.mrc import get_info as _mrc_get_info
 import susan.utils.datatypes  as _dt
 import susan.utils.txt_parser as _prsr
 
-from os      import remove as _rm
-from os      import mkdir  as _mkdir
-from os.path import exists as _file_exists
+import json   as _json
+import re     as _re
+import shutil as _shutil
+import os.path as _os_path
+
+from os      import remove   as _rm
+from os      import mkdir    as _mkdir
+from os      import makedirs as _makedirs
+from os      import listdir  as _listdir
+from os      import replace  as _replace
+from os.path import exists   as _file_exists
+from os.path import isdir    as _isdir
+
+_PROJECT_FILE = 'project.json'
+_LEGACY_FILE  = 'info.prjtxt'
+_FSC_FILE     = 'fsc.npz'
+_SLOTS        = ('slot_a', 'slot_b')
+_STATS_DIR    = 'stats'
+_CKPT_PREFIX  = 'ckpt_'
+_ITE_DIR      = 'ite_%04d'
+_TYPE_NAMES   = {3: '3D', 2: '2D', 'ctf': 'CTF'}
 
 
 ###########################################################################
@@ -70,6 +88,14 @@ def _ml_class_weights(cc, beta, floor=1e-3):
     return gamma * s[_np.newaxis, :]
 
 
+def _swap_dir(path, old, new):
+    """path with its folder named old replaced by new (the rest as written, relative or absolute)."""
+    head, tail = _os_path.split(path)
+    if _os_path.basename(head) != old:
+        return path
+    return _os_path.join(_os_path.dirname(head), new, tail)
+
+
 class _IterationFiles:
     """File-path bundle for a single iteration."""
 
@@ -92,54 +118,323 @@ class _IterationFiles:
 ###########################################################################
 
 class SubtomoAvgBase:
-    """Project infrastructure: file paths and read-only query methods.
-
-    Can be instantiated without *box_size* to inspect an existing project.
+    """Project infrastructure: the project state (``project.json``), the iteration resolver, file paths and read-only
+    query methods.
 
     Parameters
     ----------
     prj_name : str
-        Project directory.  Created when *box_size* is supplied.
+        Project directory (relative or absolute, kept as given).
     box_size : int, optional
-        Subvolume box size in pixels.  Reads ``info.prjtxt`` when omitted.
+        Omitted: open the existing project.  Given: create the project; an existing project with the same box size
+        is opened, with a different one it is an error unless ``overwrite``.
+    overwrite : bool, optional
+        Reset an existing project (with a warning; its iteration folders stay on disk).  Default ``False``.
+
+    Notes
+    -----
+    Iterations are given as a number, ``'current'``, ``'previous'`` or a checkpoint name.  ``project.json`` holds the
+    setup, the current and previous iterations, the running one, the history (number, type, parent, label, duration,
+    solver summaries) and the checkpoints; ``fsc.npz`` the FSC of every iteration, (iteration, class, shell).  A
+    project with ``info.prjtxt`` only is migrated when opened.
     """
 
-    def __init__(self, prj_name, box_size=None):
+    _ROLLING = False                     # storage of the class; None: inferred from the slot folders (the Monitor)
+
+    def __init__(self, prj_name, box_size=None, overwrite=False):
+        self.prj_name = prj_name.rstrip('/') or prj_name
+        self._pix = (None, None)
+        exists = _file_exists(self._file(_PROJECT_FILE)) or _file_exists(self._file(_LEGACY_FILE))
         if box_size is None:
-            fp = open(prj_name + '/info.prjtxt', 'r')
-            args = _prsr.parse_args(fp)
-            fp.close()
-            self.prj_name = args['name']
-            self.box_size = int(args['box_size'])
-            # Optional fields: present in files written by SubtomoAvg,
-            # absent in files written by the legacy STA class.
-            tomofile  = args.get('tomogram_file')
-            self.tomogram_file     = ''
-            self._use_2d_stats  = int(args.get('use_2d_stats',0))
-            self._use_ctf_stats = int(args.get('use_ctf_stats',0))
-            self.initial_reference = args.get('initial_reference','')
-            self.initial_particles = args.get('initial_particles','')
-            if tomofile is not None:
-                self.tomogram_file = tomofile
-                self.pix_size = float(_ssa_data.Tomograms(tomofile).pix_size[0])
+            if not exists:
+                raise FileNotFoundError('No project in %s: give box_size to create one.' % self.prj_name)
+            self._open()
+        elif exists and not overwrite:
+            self._open()
+            if int(self._prj['box_size']) != int(box_size):
+                raise ValueError('Project %s has box size %d, not %d: open it without box_size, or reset it with '
+                                 'overwrite=True.' % (self.prj_name, self._prj['box_size'], box_size))
         else:
-            if not _file_exists(prj_name):
-                _mkdir(prj_name)
-            self.prj_name          = prj_name
-            self.box_size          = box_size
-            self.tomogram_file     = ''
-            self.initial_reference = ''
-            self.initial_particles = ''
-            self._use_2d_stats     = 0
-            self._use_ctf_stats    = 0
+            if exists:
+                _warnings.warn('Project %s reset (overwrite=True); its iteration folders stay on disk.'
+                               % self.prj_name, stacklevel=3)
+            self._create(int(box_size))
+
+    # ------------------------------------------------------------------
+    # Project state
+    # ------------------------------------------------------------------
+
+    def _file(self, name):
+        return self.prj_name + '/' + name
+
+    @property
+    def _rolling(self) -> bool:
+        if self._ROLLING is None:
+            return any(_isdir(self._file(s)) for s in _SLOTS)
+        return self._ROLLING
+
+    def _create(self, box_size):
+        if not _file_exists(self.prj_name):
+            _makedirs(self.prj_name)
+        self._prj = dict(box_size=box_size, tomogram_file='', initial_reference='', initial_particles='',
+                         use_2d_stats=0, use_ctf_stats=0, current=[0, None], previous=None, running=None,
+                         history=[], checkpoints={})
+        if self._rolling:
+            self._prj['stats'] = {}
+            for s in _SLOTS:
+                if not _file_exists(self._file(s)):
+                    _mkdir(self._file(s))
+        if _file_exists(self._file(_FSC_FILE)):
+            _rm(self._file(_FSC_FILE))
+        self._save()
+
+    def _open(self):
+        if _file_exists(self._file(_PROJECT_FILE)):
+            with open(self._file(_PROJECT_FILE)) as fp:
+                self._prj = _json.load(fp)
+        else:
+            self._migrate()
+        on_disk = any(_isdir(self._file(s)) for s in _SLOTS)
+        if self._ROLLING is not None and on_disk != self._ROLLING:
+            raise ValueError('%s is a %s project: open it with %s.' % (
+                self.prj_name, 'rolling' if on_disk else 'keep-all', 'SubtomoAvgRolling' if on_disk else 'SubtomoAvg'))
+
+    def _migrate(self):
+        """project.json (and fsc.npz from the half maps) from info.prjtxt and the ite_NNNN folders; info.prjtxt stays."""
+        with open(self._file(_LEGACY_FILE)) as fp:
+            args = _prsr.parse_args(fp)
+        ites = sorted(int(d[4:]) for d in _listdir(self.prj_name)
+                      if _re.fullmatch(r'ite_\d{4}', d) and _isdir(self._file(d)))
+        last = ites[-1] if ites else 0
+        self._prj = dict(box_size=int(args['box_size']), tomogram_file=args.get('tomogram_file', ''),
+                         initial_reference=args.get('initial_reference', ''),
+                         initial_particles=args.get('initial_particles', ''),
+                         use_2d_stats=int(args.get('use_2d_stats', 0)), use_ctf_stats=int(args.get('use_ctf_stats', 0)),
+                         current=[last, _ITE_DIR % last if last else None],
+                         previous=[last - 1, _ITE_DIR % (last - 1) if last > 1 else None] if last else None,
+                         running=None, history=[dict(ite=n, parent=n - 1) for n in ites], checkpoints={})
+        for n in ites:
+            f = self._file(_ITE_DIR % n + '/reference.refstxt')
+            if not _file_exists(f):
+                continue
+            refs = _ssa_data.Reference(f)
+            rows = [_ssa_utils.fsc_get(refs.h1[i], refs.h2[i], refs.msk[i] or None)
+                    if _file_exists(refs.h1[i]) and _file_exists(refs.h2[i]) else _np.full(1, _np.nan)
+                    for i in range(refs.n_refs)]
+            self._write_fsc_row(n, rows)
+        self._write_state()
+        print('Project %s: migrated from info.prjtxt to project.json (%d iterations).' % (self.prj_name, len(ites)))
+
+    def _state(self) -> dict:
+        return self._prj
+
+    def _write_state(self):
+        """project.json, atomic; one line per history entry."""
+        items = list(self._prj.items())
+        out = ['{']
+        for i, (k, v) in enumerate(items):
+            if k == 'history' and v:
+                body = '[\n' + ',\n'.join('  ' + _json.dumps(e) for e in v) + '\n ]'
+            else:
+                body = _json.dumps(v)
+            out.append(' %s: %s%s' % (_json.dumps(k), body, ',' if i < len(items) - 1 else ''))
+        out.append('}')
+        tmp = self._file(_PROJECT_FILE + '.tmp')
+        with open(tmp, 'w') as fp:
+            fp.write('\n'.join(out) + '\n')
+        _replace(tmp, self._file(_PROJECT_FILE))
+
+    def _save(self):
+        self._write_state()
+
+    def _set(self, key, value):
+        self._prj[key] = value
+        self._save()
+
+    # ------------------------------------------------------------------
+    # Setup fields
+    # ------------------------------------------------------------------
+
+    @property
+    def box_size(self) -> int:
+        return int(self._state()['box_size'])
+
+    @property
+    def tomogram_file(self) -> str:
+        return self._state()['tomogram_file']
+
+    @tomogram_file.setter
+    def tomogram_file(self, value):
+        self._set('tomogram_file', value)
+
+    @property
+    def initial_reference(self) -> str:
+        return self._state()['initial_reference']
+
+    @initial_reference.setter
+    def initial_reference(self, value):
+        self._set('initial_reference', value)
+
+    @property
+    def initial_particles(self) -> str:
+        return self._state()['initial_particles']
+
+    @initial_particles.setter
+    def initial_particles(self, value):
+        self._set('initial_particles', value)
 
     @property
     def use_2d_stats(self) -> int:
-        return self._use_2d_stats
+        return int(self._state()['use_2d_stats'])
+
+    @use_2d_stats.setter
+    def use_2d_stats(self, value):
+        self._set('use_2d_stats', int(value))
 
     @property
     def use_ctf_stats(self) -> int:
-        return self._use_ctf_stats
+        return int(self._state()['use_ctf_stats'])
+
+    @use_ctf_stats.setter
+    def use_ctf_stats(self, value):
+        self._set('use_ctf_stats', int(value))
+
+    @property
+    def pix_size(self):
+        """Pixel size of :attr:`tomogram_file` (None without one)."""
+        f = self.tomogram_file
+        if not f:
+            return None
+        if self._pix[0] != f:
+            self._pix = (f, float(_ssa_data.Tomograms(f).pix_size[0]))
+        return self._pix[1]
+
+    # ------------------------------------------------------------------
+    # Iterations
+    # ------------------------------------------------------------------
+
+    @property
+    def current(self) -> int:
+        """The current iteration (0: the seed, the initial files)."""
+        return int(self._state()['current'][0])
+
+    @property
+    def previous(self):
+        """The parent of :attr:`current` when kept, else None."""
+        p = self._state()['previous']
+        return None if p is None else int(p[0])
+
+    def _ckpt_dir(self, name, n):
+        return _CKPT_PREFIX + name if self._rolling else _ITE_DIR % n
+
+    def _kept_message(self, head):
+        st = self._state()
+        kept = []
+        for key in ('current', 'previous'):
+            e = st[key]
+            if e is not None:
+                kept.append('%s %d (%s)' % (key, e[0], e[1] or 'seed'))
+        if st['checkpoints']:
+            kept.append('checkpoints ' + ', '.join('%s (%d)' % (k, c['ite']) for k, c in st['checkpoints'].items()))
+        return '%s; kept: %s.' % (head, ', '.join(kept) or 'nothing')
+
+    def _locate(self, ite) -> tuple:
+        """(iteration number, folder relative to the project or None for the seed)."""
+        st = self._state()
+        if isinstance(ite, str):
+            if ite in ('current', 'previous'):
+                e = st[ite]
+                if e is None:
+                    raise ValueError(self._kept_message('Project %s has no previous iteration' % self.prj_name))
+                return int(e[0]), e[1]
+            c = st['checkpoints'].get(ite)
+            if c is None:
+                raise ValueError(self._kept_message('No iteration or checkpoint %r' % ite))
+            return int(c['ite']), self._ckpt_dir(ite, c['ite'])
+        n = int(ite)
+        if n < 1:
+            return 0, None
+        if not self._rolling:
+            return n, _ITE_DIR % n
+        for key in ('running', 'current', 'previous'):
+            e = st.get(key)
+            if e is not None and int(e[0]) == n:
+                return n, e[1]
+        names = [k for k, c in st['checkpoints'].items() if c['ite'] == n]
+        if names:
+            return n, _CKPT_PREFIX + names[-1]
+        raise ValueError(self._kept_message('Iteration %d is not kept' % n))
+
+    def _number(self, ite) -> int:
+        return int(ite) if not isinstance(ite, str) else self._locate(ite)[0]
+
+    def _entry(self, n):
+        """The history entry of iteration n (not replaced), or None."""
+        for e in reversed(self._state()['history']):
+            if e['ite'] == n and not e.get('replaced'):
+                return e
+        return None
+
+    def _parent(self, n) -> int:
+        e = self._entry(n)
+        return int(e['parent']) if e is not None else n - 1
+
+    def _lineage(self) -> list:
+        """Iterations from the current one back to the seed, following the parents."""
+        out, n = [], self.current
+        while n >= 1 and n not in out:
+            out.append(n)
+            n = self._parent(n)
+        return out + [0]
+
+    def history(self) -> list:
+        """Every iteration run, in order: ``ite``, ``type``, ``parent``, ``label``, ``dur`` (s), ``sum`` (solver
+        summaries), ``replaced`` (rerun under the same number), plus ``abandoned`` (off the current lineage) and
+        ``res_A`` (per class, from fsc.npz at :attr:`fsc_threshold`, 0.143 without it)."""
+        lin = set(self._lineage())
+        F = self._fsc_table()
+        thr = getattr(self, 'fsc_threshold', 0.143)
+        out = []
+        for e in self._state()['history']:
+            d = dict(e)
+            if not e.get('replaced'):
+                d['abandoned'] = e['ite'] not in lin
+                if F is not None and e['ite'] < F.shape[0] and self.pix_size:
+                    d['res_A'] = [float(_ssa_utils.fsc_analyse(f[_np.isfinite(f)], self.pix_size, thr).res)
+                                  for f in F[e['ite']] if _np.isfinite(f).any()]
+            out.append(d)
+        return out
+
+    def checkpoints(self) -> dict:
+        """Checkpoints, {name: {``ite``, ``why`` (manual / every / type), ``on_lineage``}}."""
+        lin = set(self._lineage())
+        return {k: dict(c, on_lineage=c['ite'] in lin) for k, c in self._state()['checkpoints'].items()}
+
+    # ------------------------------------------------------------------
+    # FSC table
+    # ------------------------------------------------------------------
+
+    def _fsc_table(self):
+        f = self._file(_FSC_FILE)
+        if not _file_exists(f):
+            return None
+        with _np.load(f) as z:
+            return z['fsc']
+
+    def _write_fsc_row(self, n, rows):
+        """Set row n of fsc.npz (grown with NaN as needed), atomic."""
+        F = self._fsc_table()
+        L = max(len(r) for r in rows)
+        shape = (n + 1, len(rows), L) if F is None else tuple(max(a, b) for a, b in zip(F.shape, (n + 1, len(rows), L)))
+        G = _np.full(shape, _np.nan, dtype=_np.float32)
+        if F is not None:
+            G[:F.shape[0], :F.shape[1], :F.shape[2]] = F
+        G[n] = _np.nan
+        for i, r in enumerate(rows):
+            G[n, i, :len(r)] = r
+        tmp = self._file('fsc.tmp.npz')
+        _np.savez(tmp, fsc=G)
+        _replace(tmp, self._file(_FSC_FILE))
 
     # ------------------------------------------------------------------
     # Resolution conversions
@@ -183,46 +478,36 @@ class SubtomoAvgBase:
         return self.box_size * self.pix_size / fpix
 
     # ------------------------------------------------------------------
-    # Path helpers
+    # Path helpers (ite: a number, 'current', 'previous' or a checkpoint name)
     # ------------------------------------------------------------------
 
     def iteration_dir(self, ite) -> str:
-        """Return the directory path for iteration *ite*.
-
-        Parameters
-        ----------
-        ite : int
-
-        Returns
-        -------
-        str
-            ``<prj_name>/ite_NNNN/``
-        """
-        return self.prj_name + '/ite_%04d/' % ite
+        """Folder of iteration *ite* (``<prj_name>/ite_NNNN/``; a slot or checkpoint folder in a rolling project,
+        where a slot is overwritten two iterations later)."""
+        n, d = self._locate(ite)
+        if d is None:
+            raise ValueError('Iteration 0 is the seed (the initial files): it has no folder.')
+        return self.prj_name + '/' + d + '/'
 
     def iteration_files(self, ite) -> _IterationFiles:
-        """Return the standard file-path bundle for iteration *ite*.
-
-        Parameters
-        ----------
-        ite : int
-            Use ``0`` for the initial state.
+        """Return the standard file-path bundle for iteration *ite* (``0``: the initial files).
 
         Returns
         -------
         _IterationFiles
         """
+        n, d = self._locate(ite)
         rslt = _IterationFiles()
-        if ite < 1:
+        if d is None:
             rslt.ptcl_rslt = self.initial_particles
             rslt.reference = self.initial_reference
         else:
-            base = self.iteration_dir(ite)
+            base = self.prj_name + '/' + d + '/'
             rslt.ptcl_rslt = base + 'particles.ptclsraw'
             rslt.ptcl_rec  = base + 'particles_rec.ptclsraw'
             rslt.reference = base + 'reference.refstxt'
             rslt.ite_dir   = base
-            rslt.ite       = ite
+            rslt.ite       = n
         return rslt
 
     def path_map(self, ite, ref=1) -> str:
@@ -230,7 +515,7 @@ class SubtomoAvgBase:
 
         Parameters
         ----------
-        ite : int
+        ite : int or str
         ref : int, optional
             1-based class index (default 1).
 
@@ -238,9 +523,8 @@ class SubtomoAvgBase:
         -------
         str
         """
-        if ite == 0:
-            info = _ssa_data.Reference(self.initial_reference)
-            return info.ref[ref - 1]
+        if self._locate(ite)[1] is None:
+            return _ssa_data.Reference(self.initial_reference).ref[ref - 1]
         return self.iteration_dir(ite) + 'map_class%03d.mrc' % ref
 
     def path_halfmap(self, ite, ref=1) -> tuple[str, str]:
@@ -251,7 +535,7 @@ class SubtomoAvgBase:
         tuple of str
             ``(half1_path, half2_path)``
         """
-        if ite == 0:
+        if self._locate(ite)[1] is None:
             info = _ssa_data.Reference(self.initial_reference)
             return (info.h1[ref - 1], info.h2[ref - 1])
         d = self.iteration_dir(ite)
@@ -265,11 +549,7 @@ class SubtomoAvgBase:
         -------
         str
         """
-        if ite == 0:
-            info = _ssa_data.Reference(self.initial_reference)
-            return info.msk[ref - 1]
-        info = _ssa_data.Reference(self.iteration_dir(ite) + 'reference.refstxt')
-        return info.msk[ref - 1]
+        return _ssa_data.Reference(self.iteration_files(ite).reference).msk[ref - 1]
 
     def path_refstxt(self, ite) -> str:
         """Path to the ``.refstxt`` file for iteration *ite*.
@@ -298,7 +578,7 @@ class SubtomoAvgBase:
         Returns
         -------
         str
-            ``<prj_name>/ite_NNNN/map``
+            ``<iteration folder>/map``
         """
         return self.iteration_dir(ite) + 'map'
 
@@ -345,26 +625,29 @@ class SubtomoAvgBase:
         return self.get_ptcls(ite).ali_cc[ref - 1]
 
     def get_fsc(self, ite, ref=1) -> _np.ndarray:
-        """Compute the FSC curve for iteration *ite*, reference *ref*.
+        """FSC curve of iteration *ite*, reference *ref*, from ``fsc.npz`` (any iteration run, abandoned ones
+        included).
 
         Returns
         -------
         numpy.ndarray
         """
-        i = ref - 1
-        refs = _ssa_data.Reference(self.path_refstxt(ite))
-        return _ssa_utils.fsc_get(refs.h1[i], refs.h2[i], refs.msk[i])
+        n = self._number(ite)
+        F = self._fsc_table()
+        if F is None or n >= F.shape[0] or ref > F.shape[1] or not _np.isfinite(F[n, ref - 1]).any():
+            raise ValueError('No FSC of iteration %d, class %d in %s.' % (n, ref, self._file(_FSC_FILE)))
+        f = F[n, ref - 1]
+        return f[_np.isfinite(f)].copy()
 
     def map_change(self, ite, ref=1) -> float:
-        """L2 norm of the voxel-wise difference between iterations *ite* and *ite-1*.
+        """L2 norm of the voxel-wise difference between iteration *ite* and its parent.
 
         Useful as a convergence monitor: a decreasing value indicates the
-        reference is stabilising.
+        reference is stabilising.  Both iterations must be kept.
 
         Parameters
         ----------
-        ite : int
-            Iteration number (≥ 1).
+        ite : int or str
         ref : int, optional
             1-based reference index.  Default: ``1``.
 
@@ -372,7 +655,8 @@ class SubtomoAvgBase:
         -------
         float
         """
-        return float(_np.linalg.norm(self.get_map(ite, ref) - self.get_map(ite - 1, ref)))
+        n = self._number(ite)
+        return float(_np.linalg.norm(self.get_map(n, ref) - self.get_map(self._parent(n), ref)))
 
 
 ###########################################################################
@@ -380,12 +664,12 @@ class SubtomoAvgBase:
 ###########################################################################
 
 class SubtomoAvgMonitor(SubtomoAvgBase):
-    """Read-only monitor for an existing subtomogram averaging project.
+    """Read-only monitor for an existing subtomogram averaging project (keep-all or rolling, from the slot folders).
 
     Inherits all path helpers and query methods from
     :class:`SubtomoAvgBase` but has no processing modules and cannot run
-    iterations.  Useful for inspection, visualisation, and scripting on
-    top of a finished or in-progress project.
+    iterations.  ``project.json`` is reread at every call, so it follows a
+    project running in another process.
 
     Parameters
     ----------
@@ -393,9 +677,17 @@ class SubtomoAvgMonitor(SubtomoAvgBase):
         Path to an existing project directory.
     """
 
-    def __init__(self, prj_name):
-        super().__init__(prj_name, box_size=None)
+    _ROLLING = None
 
+    def __init__(self, prj_name):
+        super().__init__(prj_name)
+
+    def _state(self) -> dict:
+        with open(self._file(_PROJECT_FILE)) as fp:
+            return _json.load(fp)
+
+    def _save(self):
+        raise RuntimeError('SubtomoAvgMonitor is read-only.')
 
 ###########################################################################
 # SubtomoAvgCore — overridable pipeline on top of the infrastructure
@@ -418,30 +710,32 @@ class SubtomoAvgCore(SubtomoAvgBase):
     # Setup
     # ------------------------------------------------------------------
 
-    def setup_iteration(self, ite) -> tuple[_IterationFiles, _IterationFiles]:
-        """Create the iteration directory and validate previous outputs.
+    def setup_iteration(self, ite, parent=None) -> tuple[_IterationFiles, _IterationFiles]:
+        """Create the iteration directory and validate the parent's outputs.
 
         Parameters
         ----------
         ite : int
             Iteration number (≥ 1).
+        parent : int or str, optional
+            The iteration it starts from (default ``ite - 1``).
 
         Returns
         -------
         tuple
-            ``(cur, prv)`` — :class:`_IterationFiles` for this and the
-            previous iteration.
+            ``(cur, prv)`` — :class:`_IterationFiles` for this iteration and
+            its parent.
 
         Raises
         ------
         NameError
-            If the previous iteration's files are missing.
+            If the parent's files are missing.
         """
         base = self.iteration_dir(ite)
         if not _file_exists(base):
             _mkdir(base)
         cur = self.iteration_files(ite)
-        prv = self.iteration_files(ite - 1)
+        prv = self.iteration_files(ite - 1 if parent is None else parent)
         prv.check()
         return cur, prv
 
@@ -524,10 +818,20 @@ class SubtomoAvgCore(SubtomoAvgBase):
 class SubtomoAvg(SubtomoAvgCore):
     """Subtomogram averaging project manager.
 
-    Manages an STA project stored on disk.  Provide *box_size* to create
-    (or reuse) a project directory; omit it to open an existing project.
+    Manages an STA project stored on disk, keeping every iteration
+    (``ite_NNNN/``).  ``SubtomoAvg(name)`` opens a project;
+    ``SubtomoAvg(name, box_size)`` creates one (an existing project with the
+    same box size is opened, a different one is an error unless
+    ``overwrite=True``, which resets it with a warning).  The state is in
+    ``project.json`` and the FSC of every iteration in ``fsc.npz``; a project
+    with ``info.prjtxt`` only is migrated when opened.
 
-    The main entry point for automated workflows is :meth:`run_iteration`.
+    The main entry points are :meth:`run` (the next iteration, from
+    :attr:`current`) and :meth:`run_iteration` (an explicit number, from the
+    one before).  Iterations are given to the getters and paths as a number,
+    ``'current'``, ``'previous'`` or a checkpoint name;
+    :meth:`save_checkpoint` names an iteration and :meth:`restore` makes it
+    current again (the next iteration starts from it under a new number).
     Individual pipeline steps (:meth:`run_estimation`,
     :meth:`select_particles`, :meth:`run_reconstruction`,
     :meth:`run_postprocessing`) can also be called directly.
@@ -662,7 +966,7 @@ class SubtomoAvg(SubtomoAvgCore):
        Iteration whose 2-D statistics (``particles.stats.npz``) feed
        :attr:`solver_highres`, ``0`` none.  Set to the iteration by every 2-D
        iteration with ``'alignment_stats'`` or ``'alignment_covar'`` (before
-       :attr:`solver_highres`, so it uses its own); kept in ``info.prjtxt``.
+       :attr:`solver_highres`, so it uses its own); kept in ``project.json``.
        :meth:`set_iteration_3D` and :meth:`set_iteration_2D` set it to ``0``
        (their alignments move the particles away from the statistics).  A missing file or a different number of particles skips that
        part with a warning.  A later ``'refinement_covar'`` CTF iteration
@@ -796,81 +1100,8 @@ class SubtomoAvg(SubtomoAvgCore):
          ``map_classNNN.raw.mrc``).
     """
 
-    # ------------------------------------------------------------------
-    # Persistent-field properties
-    # (assignments write back to info.prjtxt automatically)
-    # ------------------------------------------------------------------
-
-    def _save_prjtxt(self):
-        fp = open(self.prj_name + '/info.prjtxt', 'w')
-        _prsr.write(fp, 'name',               self.prj_name)
-        _prsr.write(fp, 'box_size',           str(self.box_size))
-        _prsr.write(fp, 'tomogram_file',      self._tomogram_file)
-        _prsr.write(fp, 'initial_reference',  self._initial_reference)
-        _prsr.write(fp, 'initial_particles',  self._initial_particles)
-        _prsr.write(fp, 'use_2d_stats',       str(self._use_2d_stats))
-        _prsr.write(fp, 'use_ctf_stats',      str(self._use_ctf_stats))
-        fp.close()
-
-    @property
-    def tomogram_file(self) -> str:
-        return self._tomogram_file
-
-    @tomogram_file.setter
-    def tomogram_file(self, value):
-        self._tomogram_file = value
-        if value:
-            self.pix_size = float(_ssa_data.Tomograms(value).pix_size[0])
-        self._save_prjtxt()
-
-    @property
-    def initial_reference(self) -> str:
-        return self._initial_reference
-
-    @initial_reference.setter
-    def initial_reference(self, value):
-        self._initial_reference = value
-        self._save_prjtxt()
-
-    @property
-    def use_2d_stats(self) -> int:
-        return self._use_2d_stats
-
-    @use_2d_stats.setter
-    def use_2d_stats(self, value):
-        self._use_2d_stats = int(value)
-        self._save_prjtxt()
-
-    @property
-    def use_ctf_stats(self) -> int:
-        return self._use_ctf_stats
-
-    @use_ctf_stats.setter
-    def use_ctf_stats(self, value):
-        self._use_ctf_stats = int(value)
-        self._save_prjtxt()
-
-    @property
-    def initial_particles(self) -> str:
-        return self._initial_particles
-
-    @initial_particles.setter
-    def initial_particles(self, value):
-        self._initial_particles = value
-        self._save_prjtxt()
-
-    # ------------------------------------------------------------------
-
-    def __init__(self, prj_name, box_size=None):
-        # Initialise backing attrs before super().__init__ so that the
-        # property setters (which call _save_prjtxt) work from the start.
-        self._tomogram_file     = ''
-        self._initial_reference = ''
-        self._initial_particles = ''
-        self._use_2d_stats      = 0
-        self._use_ctf_stats     = 0
-        self.pix_size           = None
-        super().__init__(prj_name, box_size)
+    def __init__(self, prj_name, box_size=None, overwrite=False):
+        super().__init__(prj_name, box_size, overwrite)
 
         self.list_gpus_ids   = [0]
         self.iteration_type  = 3
@@ -957,7 +1188,8 @@ class SubtomoAvg(SubtomoAvgCore):
     def _drop_ctf_covar(self):
         """Preset change: :attr:`use_ctf_stats` = 0 when it points to 'refinement_covar' evidence (shifts that an
         alignment moves)."""
-        f = self._ctf_stats_path(self.iteration_files(self.use_ctf_stats).ptcl_rslt) if self.use_ctf_stats > 0 else ''
+        p = self._stats_ptcl(self.use_ctf_stats, 'ctf') if self.use_ctf_stats > 0 else None
+        f = self._ctf_stats_path(p) if p else ''
         return [(self, 'use_ctf_stats', 0, 'use_ctf_stats')] if f.endswith('.stats.npz') and _file_exists(f) else []
 
     @staticmethod
@@ -1236,7 +1468,10 @@ class SubtomoAvg(SubtomoAvgCore):
         """File of the statistics of iteration ite, None when disabled (0) or missing (a warning)."""
         if ite < 1:
             return None
-        f = path(self.iteration_files(ite).ptcl_rslt)
+        p = self._stats_ptcl(ite, name.lower())
+        if p is None:
+            raise ValueError(self._kept_message('The %s statistics of iteration %d are not kept' % (name, ite)))
+        f = path(p)
         if not _file_exists(f):
             _warnings.warn('The %s statistics of iteration %d (%s) do not exist: not used.' % (name, ite, f),
                            RuntimeWarning, stacklevel=3)
@@ -1299,12 +1534,11 @@ class SubtomoAvg(SubtomoAvgCore):
 
         Parameters
         ----------
-        iter_base : int
-            Iteration whose maps and particles are used.
+        iter_base : int or str
+            Iteration whose maps and particles are used (a number, ``'current'``, ``'previous'`` or a checkpoint).
         kind : str
             ``'rot90'`` (the map rotated 90 degrees about y; default) or ``'phase_random'``.
         """
-        import json as _json
         base = self.iteration_files(iter_base)
         d = self._null_dir()
         if not _file_exists(d):
@@ -1326,7 +1560,7 @@ class SubtomoAvg(SubtomoAvgCore):
         a.cone, a.inplane = type(a.cone)(0, 1), type(a.inplane)(0, 1)
         a.list_gpus_ids, a.verbosity = self.list_gpus_ids, self.verbosity
         out = d + 'null_ali.ptclsraw'
-        print('  [Null] Aligning the particles of iteration %d to the %s null:' % (iter_base, kind))
+        print('  [Null] Aligning the particles of iteration %d to the %s null:' % (base.ite, kind))
         try:
             if self.mpi.arg > 1:
                 a.mpi.cmd, a.mpi.arg = self.mpi.cmd, self.mpi.arg
@@ -1352,7 +1586,7 @@ class SubtomoAvg(SubtomoAvgCore):
                         b[it, h, k] = _np.median(v)
         _np.savez(d + 'null_baseline.npz', tomo_id=tids, baseline=b)
         with open(d + 'null.json', 'w') as fp:
-            _json.dump(dict(iter_base=int(iter_base), kind=kind, setup=self._null_setup()), fp, indent=1)
+            _json.dump(dict(iter_base=int(base.ite), kind=kind, setup=self._null_setup()), fp, indent=1)
         for f in (out, _ssa_io.ali_stats.path(out)):
             if _file_exists(f):
                 _rm(f)
@@ -1369,8 +1603,8 @@ class SubtomoAvg(SubtomoAvgCore):
 
         Parameters
         ----------
-        ite : int
-            Iteration (>= 1), usually after a 2D iteration.
+        ite : int or str
+            Iteration (>= 1, ``'current'``, ``'previous'`` or a checkpoint), usually after a 2D iteration.
         tomos_out : str
             The new ``.tomostxt``.
 
@@ -1378,7 +1612,7 @@ class SubtomoAvg(SubtomoAvgCore):
         -------
         TomogramGeometryUpdater
         """
-        import shutil as _shutil
+        ite = self._number(ite)
         if ite < 1:
             raise ValueError('ite must be >= 1.')
         cur = self.iteration_files(ite)
@@ -1501,11 +1735,12 @@ class SubtomoAvg(SubtomoAvgCore):
     # Iteration orchestration
     # ------------------------------------------------------------------
 
-    def run_iteration(self, ite) -> float | _np.ndarray:
-        """Run a complete STA iteration, or skip the seed iteration.
+    def run_iteration(self, ite, label=None) -> float | _np.ndarray:
+        """Run iteration *ite* from iteration ``ite - 1``, or skip the seed iteration.
 
-        For ``ite >= 1`` this defers to
-        :meth:`SubtomoAvgCore.run_iteration`.  Iteration ``0`` is the project
+        For ``ite >= 1`` the iteration runs and is recorded (history, fsc.npz,
+        current / previous); an existing number is overwritten and its old
+        history entry marked replaced.  Iteration ``0`` is the project
         seed and cannot be processed: a warning is issued, the iteration is
         skipped, and the configured starting lowpass is returned instead —
         the lowpass of :attr:`aligner` for a 3-D/2-D iteration or
@@ -1518,6 +1753,8 @@ class SubtomoAvg(SubtomoAvgCore):
         Parameters
         ----------
         ite : int
+        label : str, optional
+            Kept in the history.
 
         Returns
         -------
@@ -1539,7 +1776,152 @@ class SubtomoAvg(SubtomoAvgCore):
                 return _np.full(n_refs, lowpass, dtype=_np.float32)
             return lowpass
 
-        return super().run_iteration(ite)
+        return self._run(int(ite), int(ite) - 1, label)
+
+    def run(self, label=None) -> float | _np.ndarray:
+        """Run the next iteration (the highest number run so far plus one) from :attr:`current`.
+
+        Parameters
+        ----------
+        label : str, optional
+            Kept in the history.
+
+        Returns
+        -------
+        float or numpy.ndarray
+            Estimated resolution in Fourier pixels.
+        """
+        return self._run(self._next_number(), self.current, label)
+
+    def _next_number(self) -> int:
+        st = self._state()
+        return max([e['ite'] for e in st['history']] + [int(st['current'][0])]) + 1
+
+    def _target_dir(self, n) -> str:
+        return _ITE_DIR % n
+
+    def _before_run(self, n, type_name):
+        pass
+
+    def _after_run(self, n, cur):
+        pass
+
+    def _run(self, n, parent, label):
+        """Run iteration n from parent and record it."""
+        st = self._prj
+        type_name = _TYPE_NAMES[self._validate_iteration_type()]
+        self._before_run(n, type_name)
+        pn, pd = self._locate(parent)
+        target = self._target_dir(n)
+        st['running'] = [n, target]
+        self._save()
+        solvers = (('2d', self.solver_2d), ('ctf', self.solver_ctf), ('highres', self.solver_highres))
+        for _, sv in solvers:
+            if sv is not None:
+                sv.last_summary = None
+        self._fsc_last = None
+
+        start_time = _ssa_utils.time_now()
+        print('============================')
+        print('Project: %s (Iteration %d)' % (self.prj_name, n))
+        cur, prv = self.setup_iteration(n, parent)
+        self.run_estimation(cur, prv)
+        self.select_particles(cur, prv)
+        self.run_reconstruction(cur, prv)
+        rslt = self.run_postprocessing(cur, prv)
+        elapsed = _ssa_utils.time_now() - start_time
+
+        rows = self._fsc_last
+        if rows is None:
+            refs = _ssa_data.Reference(cur.reference)
+            rows = [_ssa_utils.fsc_get(refs.h1[i], refs.h2[i], refs.msk[i] or None) for i in range(refs.n_refs)]
+        self._write_fsc_row(n, rows)
+        entry = dict(ite=n, type=type_name, parent=pn)
+        if label:
+            entry['label'] = str(label)
+        entry['dur'] = round(elapsed.total_seconds(), 1)
+        sums = {k: sv.last_summary for k, sv in solvers if sv is not None and sv.last_summary is not None}
+        if sums:
+            entry['sum'] = sums
+        for e in st['history']:
+            if e['ite'] == n and not e.get('replaced'):
+                e['replaced'] = True
+        st['history'].append(entry)
+        st['previous'] = [pn, pd]
+        st['current'] = [n, target]
+        st['running'] = None
+        self._after_run(n, cur)
+        self._save()
+        print('Iteration %d Finished [Elapsed time: %.1f seconds (%s)]'
+              % (n, elapsed.total_seconds(), str(elapsed)))
+        return rslt
+
+    # ------------------------------------------------------------------
+    # Checkpoints
+    # ------------------------------------------------------------------
+
+    def save_checkpoint(self, name=None):
+        """Name the current iteration so that :meth:`restore` can return to it (in a rolling project, a copy).
+
+        Parameters
+        ----------
+        name : str, optional
+            Default ``ite_NNNN`` (the current iteration).  An existing name is an error.
+        """
+        self._checkpoint(name, 'manual')
+
+    def _checkpoint(self, name, why):
+        st = self._prj
+        n, d = self._locate('current')
+        if n < 1:
+            raise ValueError('Nothing to checkpoint: project %s is at the seed.' % self.prj_name)
+        name = name or _ITE_DIR % n
+        if name in st['checkpoints']:
+            raise ValueError('Checkpoint %r exists (iteration %d).' % (name, st['checkpoints'][name]['ite']))
+        c = dict(ite=n, why=why)
+        if self.use_2d_stats or self.use_ctf_stats:
+            c['use'] = [self.use_2d_stats, self.use_ctf_stats]
+        c.update(self._copy_checkpoint(name, d))
+        st['checkpoints'][name] = c
+        self._save()
+        print('  [Checkpoint] %s: iteration %d (%s).' % (name, n, why))
+
+    def _copy_checkpoint(self, name, src) -> dict:
+        return {}
+
+    def restore(self, name=None):
+        """Make a checkpoint the current iteration; the next one starts from it under a new number.
+
+        Parameters
+        ----------
+        name : str, optional
+            Default: the latest checkpoint on the current lineage.
+        """
+        st = self._prj
+        if name is None:
+            lin = set(self._lineage())
+            cands = [k for k, c in st['checkpoints'].items() if c['ite'] in lin]
+            if not cands:
+                raise ValueError(self._kept_message('No checkpoint on the current lineage of %s' % self.prj_name))
+            name = max(cands, key=lambda k: st['checkpoints'][k]['ite'])
+        if name not in st['checkpoints']:
+            raise ValueError(self._kept_message('No checkpoint %r' % name))
+        c = st['checkpoints'][name]
+        self._restore_to(name, c)
+        st['use_2d_stats'], st['use_ctf_stats'] = c.get('use', [0, 0])
+        self._save()
+        print('  [Restore] %s: iteration %d is current.' % (name, c['ite']))
+
+    def _restore_to(self, name, c):
+        st = self._prj
+        n = int(c['ite'])
+        st['current'] = [n, _ITE_DIR % n]
+        p = self._parent(n)
+        st['previous'] = [p, _ITE_DIR % p if p >= 1 else None]
+
+    def _stats_ptcl(self, ite, kind):
+        """Particles file next to the statistics of iteration ite (kind '2d' or 'ctf'), None when not kept."""
+        return self.iteration_files(ite).ptcl_rslt
 
     def execute_iteration(self, ite) -> float | _np.ndarray:
         """Alias of :meth:`run_iteration`, for backward compatibility with
@@ -1676,8 +2058,10 @@ class SubtomoAvg(SubtomoAvgCore):
         mace_active   = active_filter is not None and self.rho_v < 1.0
 
         rslt = _np.zeros(refs.n_refs)
+        self._fsc_last = []
         for i in range(refs.n_refs):
             fsc = _ssa_utils.fsc_get(refs.h1[i], refs.h2[i], refs.msk[i])
+            self._fsc_last.append(fsc)
             _, pix_size, _ = _mrc_get_info(refs.ref[i])
             fsc_rslt = _ssa_utils.fsc_analyse(fsc, pix_size, self.fsc_threshold)
             print('    - Reference %2d: %7.3f angstroms [%d fourier pixels]'
@@ -1718,3 +2102,112 @@ class SubtomoAvg(SubtomoAvgCore):
                     _mrc_write(V_out.astype(_np.float32), map_file, apix)
 
         return rslt[0] if refs.n_refs == 1 else rslt
+
+
+###########################################################################
+# SubtomoAvgRolling — two slots and checkpoints instead of every iteration
+###########################################################################
+
+class SubtomoAvgRolling(SubtomoAvg):
+    """Subtomogram averaging project that keeps only the current iteration, its parent and checkpoints.
+
+    Same interface as :class:`SubtomoAvg`; the storage differs: iterations alternate between ``slot_a/`` and
+    ``slot_b/`` (an iteration reads its parent and writes the slot that does not hold :attr:`current`, so a slot,
+    and any ``path_*`` into it, is overwritten two iterations later), the latest 2-D and CTF statistics are kept in
+    ``stats/``, and checkpoints are full copies in ``ckpt_<name>/`` (with the statistics in use, and
+    ``reference.refstxt`` pointing to the copy, relative or absolute as written).  ``project.json`` and ``fsc.npz``
+    keep the record and the FSC of every iteration.  One project per box size and tomogram file.
+
+    Iterations run with :meth:`run` (or :meth:`run_iteration` with the next number).  Checkpoints: manual
+    (:meth:`save_checkpoint`), before an iteration of another type (the last of a type is kept) and every
+    :attr:`checkpoint_every` iterations.  :meth:`restore` makes a checkpoint current without copying: the next
+    iteration reads it, and there is no previous iteration until then.
+
+    Attributes
+    ----------
+    checkpoint_every : int
+        Automatic checkpoint every N iterations (by number), ``0`` off.  Default ``0``.
+    """
+
+    _ROLLING = True
+
+    def __init__(self, prj_name, box_size=None, overwrite=False):
+        super().__init__(prj_name, box_size, overwrite)
+        self.checkpoint_every = 0
+
+    def run_iteration(self, ite, label=None) -> float | _np.ndarray:
+        """Run iteration *ite*, which must be the next one (as :meth:`run`)."""
+        if int(ite) != self._next_number():
+            raise ValueError('Project %s is rolling: the next iteration is %d, not %d (use run()).'
+                             % (self.prj_name, self._next_number(), ite))
+        return self._run(int(ite), self.current, label)
+
+    def _target_dir(self, n) -> str:
+        return _SLOTS[1] if self._prj['current'][1] == _SLOTS[0] else _SLOTS[0]
+
+    def _before_run(self, n, type_name):
+        st = self._prj
+        c, d = st['current']
+        e = self._entry(c)
+        if c >= 1 and d in _SLOTS and e is not None and e.get('type', type_name) != type_name \
+                and not any(k['ite'] == c for k in st['checkpoints'].values()):
+            self._checkpoint(None, 'type')
+
+    def _after_run(self, n, cur):
+        st = self._prj
+        stats = st.setdefault('stats', {})
+        for kind, use, files in (('2d', self.use_2d_stats, (_ssa_io.ali_stats.path(cur.ptcl_rslt),)),
+                                 ('ctf', self.use_ctf_stats, (_ssa_io.ctf_stats.path(cur.ptcl_rslt),
+                                                              _ssa_io.ali_stats.path(cur.ptcl_rslt)))):
+            if use != n:
+                continue
+            dst = self._file(_STATS_DIR + '/' + kind)
+            if _file_exists(dst):
+                _shutil.rmtree(dst)
+            _makedirs(dst)
+            for f in files:
+                if _file_exists(f):
+                    _shutil.copy2(f, dst)
+            stats[kind] = [n, _STATS_DIR + '/' + kind]
+        if self.checkpoint_every > 0 and n % self.checkpoint_every == 0 \
+                and (_ITE_DIR % n) not in st['checkpoints']:
+            self._checkpoint(None, 'every')
+
+    def _stats_ptcl(self, ite, kind):
+        st = self._prj
+        r = st.get('running')
+        if r is not None and int(r[0]) == ite:
+            return self.iteration_files(ite).ptcl_rslt
+        rec = st.get('stats', {}).get(kind)
+        if rec is not None and int(rec[0]) == ite:
+            return self._file(rec[1] + '/particles.ptclsraw')
+        return None
+
+    def _copy_checkpoint(self, name, src) -> dict:
+        """Copy the folder src and the kept statistics to ckpt_<name>; its reference.refstxt points to the copy."""
+        dname = _CKPT_PREFIX + name
+        dst = self._file(dname)
+        if _file_exists(dst):
+            _warnings.warn('%s exists without a checkpoint record: replaced.' % dst, stacklevel=3)
+            _shutil.rmtree(dst)
+        _shutil.copytree(self._file(src), dst)
+        kept = {}
+        for kind, rec in self._prj.get('stats', {}).items():
+            _shutil.copytree(self._file(rec[1]), dst + '/' + _STATS_DIR + '/' + kind)
+            kept[kind] = int(rec[0])
+        f = dst + '/reference.refstxt'
+        if _file_exists(f):
+            refs = _ssa_data.Reference(f)
+            for lst in (refs.ref, refs.h1, refs.h2):
+                for i in range(refs.n_refs):
+                    lst[i] = _swap_dir(lst[i], src, dname)
+            refs.save(f)
+        return dict(stats=kept) if kept else {}
+
+    def _restore_to(self, name, c):
+        st = self._prj
+        dname = _CKPT_PREFIX + name
+        st['current'] = [int(c['ite']), dname]
+        st['previous'] = None
+        st['stats'] = {k: [n, dname + '/' + _STATS_DIR + '/' + k] for k, n in c.get('stats', {}).items()}
+

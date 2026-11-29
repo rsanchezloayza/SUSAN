@@ -31,6 +31,32 @@ def _warn_multiclass(refs_file, what):
 
 _WBP_HALO_MARGIN = 4   # pixels added to the projected box extent: KB support (2 per side)
 
+
+def _valid_radial_wgt(value):
+    """none, ramp, crowther[:Y] or exact[:Y] (Y > 0), optionally followed by ,sirt:N (N > 0); or sirt:N."""
+    parts = str(value).split(',')
+    if len(parts) > 2:
+        return False
+    if parts[-1].startswith('sirt:'):
+        n = parts.pop()[5:]
+        if not (n.isdigit() and int(n) > 0):
+            return False
+        if not parts:
+            return True
+    elif len(parts) > 1:
+        return False
+    name, sep, y = parts[0].partition(':')
+    if name in ('none', 'ramp'):
+        return not sep and len(str(value).split(',')) == 1
+    if name not in ('crowther', 'exact'):
+        return False
+    if not sep:
+        return True
+    try:
+        return float(y) > 0
+    except ValueError:
+        return False
+
 def _get_gpu_str(list_gpus_ids):
     gpu_str = ','.join( str(num) for num in  list_gpus_ids )
     return gpu_str
@@ -855,9 +881,20 @@ class SubtomoRec(_BandpassFpix):
         the sum of the projection weights, dt the mean tilt step in radians);
         the low frequencies relative to the mean do not depend on the box.
         ``'crowther'``: the same, flat beyond the Crowther frequency of an
-        object of the box size, ``rho_c = 1/(box_size*dt)``.  ``'none'``: no
-        weight.  The high frequencies are set by :attr:`bandpass_fpix`.
-        Default: ``'crowther'``.
+        object of the box size, ``rho_c = 1/(box_size*dt)``.
+        ``'crowther:Y'``: flat beyond ``Y`` Fourier pixels of the box instead
+        (``1/dt`` is ``'crowther'``); a lower ``Y`` raises the low
+        frequencies relative to the high ones, as IMOD's exact filter with a
+        large object size.  ``'exact:Y'`` is an alias.  ``',sirt:N'`` after
+        ``'crowther'`` / ``'crowther:Y'`` (``'sirt:N'`` alone is
+        ``'crowther,sirt:N'``): the weight of ``N`` SIRT iterations,
+        ``(1 - (1 - mu)**N)/mu`` with ``mu`` the inverse of the clipped ramp
+        over the box Fourier pixels (``W*dt*R``, at least 1), as IMOD's
+        ``FakeSIRTiterations``; it tends to ``'crowther'`` for large ``N``.
+        Both trade high-frequency amplitude for less noise: for viewing and
+        picking, not for averaging.  ``'none'``: no weight.  The high
+        frequencies are set by :attr:`bandpass_fpix`.  Default:
+        ``'crowther'``.
     halo : int or str
         Extra pixels on each side of the crop.  ``'wbp'`` needs the crop to
         cover the projected box at every tilt (about ``(sqrt(2)-1)/2`` of the
@@ -956,8 +993,8 @@ class SubtomoRec(_BandpassFpix):
         if not self.rec_mode in ['dfr','wbp']:
             raise ValueError('Invalid reconstruction mode. Only "dfr" or "wbp" are valid')
 
-        if not self.radial_wgt in ['none','crowther','ramp']:
-            raise ValueError('Invalid radial weight. Only "none", "crowther" or "ramp" are valid')
+        if not _valid_radial_wgt(self.radial_wgt):
+            raise ValueError('Invalid radial weight %r. Valid: "none", "ramp", "crowther[:Y]" or "exact[:Y]" (Y > 0), optionally followed by ",sirt:N" (N > 0), or "sirt:N"' % (self.radial_wgt,))
 
         if self.rec_mode == 'wbp' and not self.ctf_correction in ['none','phase_flip']:
             raise ValueError('The "wbp" reconstruction supports only the ctf corrections "none" and "phase_flip"')

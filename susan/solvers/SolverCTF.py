@@ -108,6 +108,7 @@ class SolverCTF:
         self.step_fraction = 0.1
         self.verbosity     = 1
         self.report        = {}
+        self.last_summary  = None
 
     # ------------------------------------------------------------------
     # Public
@@ -172,8 +173,7 @@ class SolverCTF:
                               f['ti'], (', half %d' % h) if h else '', len(sel), _rms(r['offset'][ok]),
                               _rms(r['offset_raw'][ok]), _np.nanmedian(r['offset_sd']) if ok.any() else _np.nan,
                               r['dz_sd'], r['shrink']), flush=True)
-        if self.verbosity:
-            self._summary(P.def_U - def_in, P.prj_w > 0, S, 100 * n_used / max(n_on, 1))
+        self._summary(P.def_U - def_in, P.prj_w > 0, S, 100 * n_used / max(n_on, 1))
         return P
 
     def _summary(self, dd, on, S, used):
@@ -202,6 +202,11 @@ class SolverCTF:
             half = delta[c >= c.max() / 2]
             if delta[1] - delta[0] > self.step_fraction * (half.max() - half.min() + delta[1] - delta[0]):
                 sug.append('Reduce defocus step')
+        self.last_summary = dict(defocus_A=round(_rms(dd[on]), 1), tilt_offset_A=round(_rms(off[m]), 1),
+                                 depth_A=round(_rms(dz), 1), used_pct=round(float(used), 1),
+                                 converged='[converged]' in tags, suggest=sug)
+        if not self.verbosity:
+            return
         if sug:
             tags.append('[Suggestion: %s.]' % ', '.join(sug))
         print('    Solving CTF.%s' % ''.join(' ' + t for t in tags))

@@ -101,6 +101,7 @@ class Solver2D:
         self.max_offset_step = 0.5
         self.verbosity       = 1
         self.solved          = None
+        self.last_summary    = None
 
     # ------------------------------------------------------------------
     # Public
@@ -212,8 +213,7 @@ class Solver2D:
             if big:
                 pooled = {h: _pool_priors(v) for h, v in own.items()}
         self._append_variances(stats, S, post_cov, ang_var)
-        if self.verbosity:
-            self._summary(P, prj_t_in, T, S, post_cov, (ang_ss, ang_n), ang_noise, sorted(set(edge)), aligner)
+        self._summary(P, prj_t_in, T, S, post_cov, (ang_ss, ang_n), ang_noise, sorted(set(edge)), aligner)
         return P
 
     # ------------------------------------------------------------------
@@ -261,11 +261,16 @@ class Solver2D:
                     break
         if float(S.get('off_step', 0)) > self.max_offset_step:
             sug.append('Reduce offset step')
+        used = 100 * on.sum() / max((P.prj_w > 0).sum(), 1)
+        self.last_summary = dict(shift_A=round(d_rms, 3), angle_deg=round(a_rms, 4), used_pct=round(float(used), 1),
+                                 converged='[converged]' in tags, suggest=sug)
+        if not self.verbosity:
+            return
         if sug:
             tags.append('[Suggestion: %s.]' % ', '.join(sug))
         print('    Solving 2D alignments.%s' % ''.join(' ' + t for t in tags))
         print('    Corrections: shifts %.2f Å rms (%.2f px), angles %.3f° rms. Using %.0f%% of projections.' % (
-            d_rms, d_px, a_rms, 100 * on.sum() / max((P.prj_w > 0).sum(), 1)), flush=True)
+            d_rms, d_px, a_rms, used), flush=True)
 
     @staticmethod
     def _append_variances(stats, S, post_cov, ang_var):
