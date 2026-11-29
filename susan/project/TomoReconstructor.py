@@ -79,11 +79,13 @@ class TomoReconstructor:
     subtomorec : :class:`susan.modules.SubtomoRec`
         The block reconstruction (CTF correction, GPUs, bandpass in Fourier
         pixels of the patch).  Preset: ``verbosity=0``, ``rec_mode='wbp'``,
-        ``radial_wgt='crowther'``, ``halo='auto'``, ``extra_padding=32``,
+        ``radial_wgt='sirt:5'``, ``halo='auto'``, ``extra_padding=32``,
         ``ctf_correction='phase_flip'``, ``padding_type='zero'``,
         ``normalize_type='none'``, ``normalize_output=False``,
         ``use_align=False`` (per-block normalizations would change the scale
-        and the low frequencies between blocks).
+        and the low frequencies between blocks).  ``'sirt:5'`` gives a less grainy
+        tomogram for viewing and picking; ``'crowther'`` keeps the
+        high-frequency amplitudes.
     verbosity : int
         ``0`` silent, ``1`` progress per layer.  Default ``1``.
     """
@@ -97,7 +99,7 @@ class TomoReconstructor:
         self.subtomorec    = _ssa_modules.SubtomoRec()
         self.subtomorec.verbosity        = 0
         self.subtomorec.rec_mode         = 'wbp'
-        self.subtomorec.radial_wgt       = 'crowther'
+        self.subtomorec.radial_wgt       = 'sirt:5'
         self.subtomorec.halo             = 'auto'
         self.subtomorec.extra_padding    = 32
         self.subtomorec.ctf_correction   = 'phase_flip'

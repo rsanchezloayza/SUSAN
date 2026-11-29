@@ -216,11 +216,11 @@ public:
     }
 
     void filter(const CtfConst ctf_const,GPU::GArrDefocus&g_def,GPU::GArrSingle2&g_axis,float3 bandpass,
-                int rad_type,float3 rad,bool flip,int k,GPU::Stream&stream) {
+                int rad_type,float3 rad,float2 sirt,bool flip,int k,GPU::Stream&stream) {
         int3 ss = make_int3(MP,NP,k);
         dim3 blk = GPU::get_block_size_2D();
         dim3 grd = GPU::calc_grid_size(blk,MP,NP,k);
-        GpuKernelsCtf::wbp_filter<<<grd,blk,0,stream.strm>>>(ss_fourier.ptr,ctf_const,g_def.ptr,g_axis.ptr,bandpass,rad_type,rad,kb,flip,ss);
+        GpuKernelsCtf::wbp_filter<<<grd,blk,0,stream.strm>>>(ss_fourier.ptr,ctf_const,g_def.ptr,g_axis.ptr,bandpass,rad_type,rad,sirt,kb,flip,ss);
     }
 
     /// Valid mask of the crops (1 valid, 0 outside the frame or on the fill), 0 in the padding.

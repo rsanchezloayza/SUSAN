@@ -237,10 +237,13 @@ protected:
                 upload(buffer,stream.strm);
                 GPU::upload_async(buffer.g_axis.ptr,buffer.c_axis.ptr,max_K,stream.strm);
                 GPU::upload_async(buffer.g_msk.ptr,buffer.c_msk.ptr,N*N*max_K,stream.strm);
-                /// Exact slope for the weighted average: W*dtheta per cycle/px; clipped at the box Crowther frequency 1/(B*dtheta).
-                float3 rad = make_float3(buffer.w_total*buffer.angle_step/NP,buffer.w_total/B,1.0f/buffer.w_total);
+                /// Exact slope for the weighted average: W*dtheta per cycle/px; clipped at the box Crowther frequency 1/(B*dtheta),
+                /// or at radial_lim Fourier pixels of the box.  SIRT-like: sirt_iter, and B to the box Fourier pixels.
+                float  r_lim = (p_info->radial_lim > 0) ? buffer.w_total*buffer.angle_step*p_info->radial_lim/B : buffer.w_total/B;
+                float3 rad   = make_float3(buffer.w_total*buffer.angle_step/NP,r_lim,1.0f/buffer.w_total);
+                float2 sirt  = make_float2((float)p_info->sirt_iter,(float)B);
                 wbp.add_data(buffer.g_stk,buffer.g_pad,buffer.g_ali,pad_type,buffer.K,stream);
-                wbp.filter(buffer.ctf_vals,buffer.g_def,buffer.g_axis,bandpass,p_info->radial_wgt,rad,ctf_type==INV_PHASE_FLIP,buffer.K,stream);
+                wbp.filter(buffer.ctf_vals,buffer.g_def,buffer.g_axis,bandpass,p_info->radial_wgt,rad,sirt,ctf_type==INV_PHASE_FLIP,buffer.K,stream);
                 wbp.to_texture(buffer.K,stream);
                 wbp.add_mask(buffer.g_msk,buffer.K,stream);
                 wbp.backproject(p_vol,buffer.g_ali,B,buffer.K,stream);

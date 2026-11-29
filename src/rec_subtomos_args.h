@@ -38,6 +38,8 @@ typedef struct {
     uint32 halo;
     uint32 rec_mode;
     uint32 radial_wgt;
+    single radial_lim;
+    int    sirt_iter;
     single fpix_min;
     single fpix_max;
     single fpix_roll;
@@ -101,6 +103,8 @@ inline bool parse_args(Info&info,int ac,char** av) {
     info.halo        = 0;
     info.rec_mode    = REC_DFR;
     info.radial_wgt  = RAD_WGT_CROWTHER;
+    info.radial_lim  = 0;
+    info.sirt_iter   = 0;
     info.fpix_min    = 0;
     info.fpix_max    = 30;
     info.fpix_roll   = 4;
@@ -206,7 +210,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
                 info.rec_mode = ArgParser::get_rec_mode(optarg);
                 break;
             case RADIAL_WGT:
-                info.radial_wgt = ArgParser::get_radial_wgt(optarg);
+                info.radial_wgt = ArgParser::get_radial_wgt(optarg,info.radial_lim,info.sirt_iter);
                 break;
             case N_THREADS:
                 info.n_threads = atoi(optarg);
@@ -293,8 +297,16 @@ inline void print_full(const Info&info,FILE*fp) {
     if( info.rec_mode == REC_WBP ) {
         if( info.radial_wgt == RAD_WGT_NONE )
             fprintf(fp,"\t\tWeighted back-projection in real space, without radial weight.\n");
-        if( info.radial_wgt == RAD_WGT_CROWTHER )
-            fprintf(fp,"\t\tWeighted back-projection in real space, ramp radial weight flat beyond the Crowther frequency of the box.\n");
+        if( info.radial_wgt == RAD_WGT_CROWTHER ) {
+            fprintf(fp,"\t\tWeighted back-projection in real space, ramp radial weight flat beyond ");
+            if( info.radial_lim > 0 )
+                fprintf(fp,"%.2f Fourier pixels of the box",info.radial_lim);
+            else
+                fprintf(fp,"the Crowther frequency of the box");
+            if( info.sirt_iter > 0 )
+                fprintf(fp,", SIRT-like for %d iterations",info.sirt_iter);
+            fprintf(fp,".\n");
+        }
         if( info.radial_wgt == RAD_WGT_RAMP )
             fprintf(fp,"\t\tWeighted back-projection in real space, ramp radial weight.\n");
     }
@@ -371,7 +383,7 @@ inline void print_full(const Info&info,FILE*fp) {
 inline const char*rec_mode_name(const Info&info) {
     if( info.rec_mode == REC_WBP ) {
         if( info.radial_wgt == RAD_WGT_NONE )     return "WBP, no radial weight";
-        if( info.radial_wgt == RAD_WGT_CROWTHER ) return "WBP, Crowther radial weight";
+        if( info.radial_wgt == RAD_WGT_CROWTHER ) return (info.sirt_iter > 0) ? "WBP, SIRT-like radial weight" : "WBP, Crowther radial weight";
         return "WBP, ramp radial weight";
     }
     return "DFR";

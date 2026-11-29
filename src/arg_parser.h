@@ -58,16 +58,48 @@ namespace ArgParser {
         return type;
     }
 
-    RadialWgtType_t get_radial_wgt(const char*arg) {
+    /// none, ramp, crowther[:Y] (exact[:Y] an alias), optionally followed by ,sirt:N; sirt:N alone is crowther,sirt:N.
+    /// lim: Y, the Crowther limit in Fourier pixels of the box (0: from the tilt step); sirt: N (0: off).
+    RadialWgtType_t get_radial_wgt(const char*arg,float&lim,int&sirt) {
         RadialWgtType_t type = RAD_WGT_CROWTHER;
-        bool all_ok = false;
+        bool all_ok = true;
+        bool has_base = false;
+        lim  = 0;
+        sirt = 0;
 
-        check_arg_and_set(type,all_ok,arg,"none"    ,RAD_WGT_NONE    );
-        check_arg_and_set(type,all_ok,arg,"crowther",RAD_WGT_CROWTHER);
-        check_arg_and_set(type,all_ok,arg,"ramp"    ,RAD_WGT_RAMP    );
+        char buf[SUSAN_FILENAME_LENGTH];
+        strncpy(buf,arg,SUSAN_FILENAME_LENGTH-1);
+        buf[SUSAN_FILENAME_LENGTH-1] = 0;
+        for(char*tok=strtok(buf,",");tok!=NULL;tok=strtok(NULL,",")) {
+            char*val = strchr(tok,':');
+            if( val != NULL ) *val++ = 0;
+            bool ok = false;
+            if( strcmp(tok,"sirt") == 0 ) {
+                ok = (val != NULL) && (atoi(val) > 0);
+                if( ok ) sirt = atoi(val);
+            }
+            else if( !has_base ) {
+                check_arg_and_set(type,ok,tok,"none"    ,RAD_WGT_NONE    );
+                check_arg_and_set(type,ok,tok,"ramp"    ,RAD_WGT_RAMP    );
+                check_arg_and_set(type,ok,tok,"crowther",RAD_WGT_CROWTHER);
+                check_arg_and_set(type,ok,tok,"exact"   ,RAD_WGT_CROWTHER);
+                if( ok && val != NULL ) {
+                    ok = (type == RAD_WGT_CROWTHER) && (atof(val) > 0);
+                    if( ok ) lim = atof(val);
+                }
+                has_base = ok;
+            }
+            all_ok = all_ok && ok;
+        }
+        if( sirt > 0 && type != RAD_WGT_CROWTHER )
+            all_ok = false;
 
-        if( !all_ok )
-            fprintf(stderr,"Invalid radial weight %s. Options are: none, crowther or ramp. Defaulting to crowther.\n",arg);
+        if( !all_ok ) {
+            fprintf(stderr,"Invalid radial weight %s. Options are: none, ramp, crowther[:Y] or exact[:Y], optionally followed by ,sirt:N. Defaulting to crowther.\n",arg);
+            type = RAD_WGT_CROWTHER;
+            lim  = 0;
+            sirt = 0;
+        }
 
         return type;
     }

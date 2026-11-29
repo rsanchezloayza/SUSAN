@@ -907,9 +907,11 @@ __global__ void ctf_stk_phase_flip( cudaSurfaceObject_t s_stk,cudaSurfaceObject_
 
 /// WBP filter, in place on the centred half-plane spectra: bandpass, phase flip (flip), radial weight on the
 /// frequency r normal to the tilt axis (axis: the axis direction in the projection, per tilt), (1-rad.z)*min(r*rad.x,rad.y)+rad.z
-/// (no clipping for the ramp), KB prefilter (kb taps) and the 1/N^2 of the inverse FFT.
+/// (no clipping for the ramp), SIRT-like factor 1-(1-mu)^sirt.x with mu = 1/max(min(r*rad.x,rad.y)*sirt.y,1) (sirt.x > 0,
+/// sirt.y the box: mu the inverse of the clipped ramp over the box Fourier pixels), KB prefilter (kb taps) and the 1/N^2
+/// of the inverse FFT.
 __global__ void wbp_filter(float2*g_data,const CtfConst ctf_const,const Defocus*def,const float2*axis,
-                           const float3 bandpass,const int rad_type,const float3 rad,const float3 kb,
+                           const float3 bandpass,const int rad_type,const float3 rad,const float2 sirt,const float3 kb,
                            const bool flip,const int3 ss_siz)
 {
     int3 ss_idx = get_th_idx();
@@ -941,6 +943,8 @@ __global__ void wbp_filter(float2*g_data,const CtfConst ctf_const,const Defocus*
                 if( rad_type == RAD_WGT_CROWTHER )
                     r = fminf(r,rad.y);
                 w *= (1-rad.z)*r + rad.z;
+                if( sirt.x > 0 )
+                    w *= 1.0f - powf(1.0f - 1.0f/fmaxf(r*sirt.y,1.0f),sirt.x);
             }
             float S  = kb.x + 2*kb.y + 2*kb.z;
             float hx = kb.x + 2*kb.y*cospif(2.0f*x/N) + 2*kb.z*cospif(4.0f*x/N);

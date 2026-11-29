@@ -31,6 +31,7 @@ import susan.utils.datatypes as _dt
 __all__ = ['DenseReporter']
 
 _CHUNK_BYTES = 256*2**20               # memory per z-chunk when assembling / streaming the volumes
+_OFFSET_MAX_FRAC = 0.25               # 'auto': largest 3D offset as a fraction of the box (a template of half the box stays inside)
 
 
 class DenseReporter:
@@ -90,11 +91,18 @@ class DenseReporter:
     box_size : int
         Box size of the search, in pixels.
     offset_xy, offset_z : int or ``'auto'``
-        Half-size of the offsets searched per block, in pixels.  ``'auto'``:
-        offset_z is half of :attr:`thickness` (half of the tomogram thickness
-        without slab and thickness, at most half of the box budget), and
-        offset_xy the largest r with sqrt(r^2 + offset_z^2) + R <= box/2, R
-        the particle radius from the reference mask.  Default ``'auto'``.
+        Half-size of the offsets searched per block, in pixels.  ``'auto'``
+        depends on the box only: every 3D offset of the cuboid, its corner
+        sqrt(2 offset_xy^2 + offset_z^2) included, is at most box/4, so a
+        template of up to half the box stays inside it in every projection.
+        Both ``'auto'``: a cube of half-size box/(4 sqrt(3)) (the most volume
+        per block); one ``'auto'``: the largest value the other leaves.  Each
+        is then lowered to the smallest value that covers the tomogram (xy)
+        or :attr:`thickness` (z) with the same number of blocks, so the blocks
+        overlap by less than one spacing step.  Larger offsets let the
+        template leave the box at the block edges, where the CC wraps around
+        and neighbouring blocks disagree (seams in the overlaps).
+        Default ``'auto'``.
     offset_step : float
         Step of the offsets, in pixels (sub-voxel steps are allowed).
         Default ``1``.
@@ -239,39 +247,48 @@ class DenseReporter:
         """Offsets, spacing and layers (pixels) that :meth:`run` uses, for the given tomograms.
 
         Returns a dict; one aligner run uses the same offsets for every block,
-        so ``'auto'`` values are the smallest over the tomograms."""
+        so ``'auto'`` offset_z is the smallest over the tomograms and offset_xy
+        the largest the tomogram sizes need.  ``note`` reports the largest
+        offset (box/4) and the cuboid corner, and warns when the corner
+        exceeds it."""
         if self._tomos is None or self.box_size is None:
             raise ValueError('Set tomograms and box_size first.')
         tids = self._tomo_ids(tomo_id)
         b    = int(self.dense_bin)
-        budget = self.box_size/2.0
-        note = []
-        if self.offset_xy == 'auto' or self.offset_z == 'auto':
-            R = self.particle_radius()
-            budget -= R
-            note.append('R %.1f px' % R)
-        rz_all, depth = [], {}
+        M    = _OFFSET_MAX_FRAC*self.box_size
+        auto_xy, auto_z = self.offset_xy == 'auto', self.offset_z == 'auto'
+        depth, sizes = {}, []
         for t in tids:
             cix  = self._cix(t)
             size = self._tomos.tomo_size[cix].astype(float)
+            sizes += [size[0], size[1]]
             if self._thickness_of(t) is not None:
                 depth[t] = self._thickness_of(t)
             elif self._slab_of(t) is None:
                 depth[t] = size[2]
             else:
                 depth[t] = None
-            if self.offset_z == 'auto':
-                if depth[t] is None:
-                    raise ValueError('offset_z "auto" with a slab needs thickness.')
-                rz_all.append(min(_math.ceil(depth[t]/2), _math.floor(budget/2)))
-        rz = int(min(rz_all)) if self.offset_z == 'auto' else int(self.offset_z)
-        if self.offset_xy == 'auto':
-            if budget <= rz:
-                raise ValueError('The box is too small for offset_z %d (budget %.1f px).' % (rz,budget))
-            rxy = int(_math.floor(_math.sqrt(budget**2 - rz**2)))
-            note.append('auto: sqrt(r_xy^2 + r_z^2) + R <= box/2')
+            if auto_z and depth[t] is None:
+                raise ValueError('offset_z "auto" with a slab needs thickness.')
+        if auto_z:
+            left = M**2 - (0 if auto_xy else 2*int(self.offset_xy)**2)
+            rz_max = int(_math.floor(M/_math.sqrt(3) if auto_xy else _math.sqrt(max(left,0))))
+            if rz_max < 1:
+                raise ValueError('The box is too small for offset_xy %s (largest offset %.1f px).' % (self.offset_xy,M))
+            rz = min(self._fit_radius(depth[t],rz_max) for t in tids)
+        else:
+            rz = int(self.offset_z)
+        if auto_xy:
+            rxy_max = int(_math.floor(_math.sqrt(max(M**2 - rz**2,0)/2)))
+            if rxy_max < 1:
+                raise ValueError('The box is too small for offset_z %d (largest offset %.1f px).' % (rz,M))
+            rxy = max(self._fit_radius(L,rxy_max) for L in sizes)
         else:
             rxy = int(self.offset_xy)
+        corner = _math.sqrt(2*rxy**2 + rz**2)
+        note = ['largest offset %.1f px (box/%g), corner %.1f px' % (M,1/_OFFSET_MAX_FRAC,corner)]
+        if corner > M + 1e-6:
+            note.append('the offsets exceed it: the template may leave the box at the block edges')
         s_xy = max(b*((2*rxy+1)//b),b)
         s_z  = max(b*((2*rz +1)//b),b)
         layers = {t: (1 if depth[t] is None else max(int(_math.ceil(depth[t]/(2*rz+1))),1)) for t in tids}
@@ -288,6 +305,12 @@ class DenseReporter:
         if _np.isscalar(tomo_id):
             return [int(tomo_id)]
         return [int(t) for t in tomo_id]
+
+    @staticmethod
+    def _fit_radius(L, r_max):
+        """Smallest r <= r_max covering L voxels with as many blocks of 2r+1 as r_max needs (least overlap)."""
+        n = int(_math.ceil(L/(2*r_max + 1)))
+        return min(max(int(_math.ceil((L/n - 1)/2)),0),r_max)
 
     @staticmethod
     def _axis(L, r, s):
