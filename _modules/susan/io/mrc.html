@@ -263,6 +263,7 @@
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../../api/susan.utils.html">susan.utils</a><input aria-label="Toggle navigation of susan.utils" class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.utils.datatypes.html">susan.utils.datatypes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../api/susan.utils.functions.html">susan.utils.functions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../api/susan.utils.frame_outliers.html">susan.utils.frame_outliers</a></li>
 </ul>
 </li>
 </ul>
@@ -523,6 +524,30 @@
         <span class="n">fp</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">216</span><span class="p">)</span>                    <span class="c1"># word 54: rms</span>
         <span class="n">st</span><span class="p">[</span><span class="mi">3</span><span class="p">:</span><span class="mi">4</span><span class="p">]</span><span class="o">.</span><span class="n">tofile</span><span class="p">(</span><span class="n">fp</span><span class="p">)</span></div>
 
+
+<span class="k">def</span><span class="w"> </span><span class="nf">set_pix_size</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span> <span class="n">apix_xyz</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Write the pixel size into the header of an existing MRC file.</span>
+
+<span class="sd">    Only the cell dimensions (header words 10-12) change: cell = pixel size</span>
+<span class="sd">    times the file's sampling (words 7-9), so :func:`get_info` reads the given</span>
+<span class="sd">    pixel size back. The data is untouched.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    filename : str</span>
+<span class="sd">        MRC file to update.</span>
+<span class="sd">    apix_xyz : float or array-like of shape (3,), ordered (X, Y, Z).</span>
+<span class="sd">        Pixel size in Ångströms.  A scalar sets all three axes equally.</span>
+<span class="sd">    """</span>
+    <span class="n">apix</span> <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">apix_xyz</span><span class="p">,</span><span class="n">dtype</span><span class="o">=</span><span class="n">_np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">apix</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="n">apix</span> <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">repeat</span><span class="p">(</span><span class="n">apix</span><span class="p">,</span><span class="mi">3</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">apix</span><span class="o">.</span><span class="n">size</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'apix_xyz: a scalar or 3 values (X, Y, Z), got </span><span class="si">%d</span><span class="s1">'</span> <span class="o">%</span> <span class="n">apix</span><span class="o">.</span><span class="n">size</span><span class="p">)</span>
+    <span class="n">mxyz</span> <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">fromfile</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span><span class="n">dtype</span><span class="o">=</span><span class="n">_np</span><span class="o">.</span><span class="n">uint32</span><span class="p">,</span><span class="n">count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span><span class="n">offset</span><span class="o">=</span><span class="mi">28</span><span class="p">)</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span><span class="s1">'r+b'</span><span class="p">)</span> <span class="k">as</span> <span class="n">fp</span><span class="p">:</span>
+        <span class="n">fp</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">40</span><span class="p">)</span>                     <span class="c1"># words 10-12: cell (A)</span>
+        <span class="p">(</span><span class="n">apix</span><span class="o">*</span><span class="n">mxyz</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">_np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span><span class="o">.</span><span class="n">tofile</span><span class="p">(</span><span class="n">fp</span><span class="p">)</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_layout</span><span class="p">(</span><span class="n">filename</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""(nz, ny, nx), dtype and the byte offset of the data."""</span>

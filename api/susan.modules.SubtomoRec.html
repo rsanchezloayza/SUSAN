@@ -264,6 +264,7 @@
 <li class="toctree-l2 has-children"><a class="reference internal" href="susan.utils.html">susan.utils</a><input aria-label="Toggle navigation of susan.utils" class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="susan.utils.datatypes.html">susan.utils.datatypes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="susan.utils.functions.html">susan.utils.functions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="susan.utils.frame_outliers.html">susan.utils.frame_outliers</a></li>
 </ul>
 </li>
 </ul>
@@ -316,6 +317,11 @@
 <p>Wraps the <code class="docutils literal notranslate"><span class="pre">susan_rec_subtomos</span></code> binary.  Each selected particle is
 reconstructed as an individual volume and written to <em>out_dir</em>.  Configure
 the attributes, then call <a class="reference internal" href="#susan.modules.SubtomoRec.reconstruct" title="susan.modules.SubtomoRec.reconstruct"><code class="xref py py-meth docutils literal notranslate"><span class="pre">reconstruct()</span></code></a>.</p>
+<p>The projections are cropped with <code class="docutils literal notranslate"><span class="pre">box_size</span> <span class="pre">+</span> <span class="pre">2*halo</span></code> pixels, padded by
+<a class="reference internal" href="#susan.modules.SubtomoRec.extra_padding" title="susan.modules.SubtomoRec.extra_padding"><code class="xref py py-attr docutils literal notranslate"><span class="pre">extra_padding</span></code></a>, CTF corrected in Fourier space and reconstructed
+into a <code class="docutils literal notranslate"><span class="pre">box_size</span></code> volume, either by direct Fourier reconstruction of the
+whole crop (<code class="docutils literal notranslate"><span class="pre">'dfr'</span></code>, then cropped to the box) or by weighted
+back-projection in real space of the box voxels (<code class="docutils literal notranslate"><span class="pre">'wbp'</span></code>).</p>
 <p class="rubric">Attributes</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="susan.modules.SubtomoRec.list_gpus_ids">
@@ -324,6 +330,59 @@ the attributes, then call <a class="reference internal" href="#susan.modules.Sub
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>list of int</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.SubtomoRec.rec_mode">
+<span class="sig-name descname"><span class="pre">rec_mode</span></span><a class="headerlink" href="#susan.modules.SubtomoRec.rec_mode" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">'dfr'</span></code>: direct Fourier reconstruction (with the sampling-function
+inversion); accurate near the box centre.  <code class="docutils literal notranslate"><span class="pre">'wbp'</span></code>: the filtered
+projections are back-projected in real space (KB interpolation, the
+sum weighted by the projection weights and divided by their sum), as
+IMOD’s <code class="docutils literal notranslate"><span class="pre">tilt</span></code>; every voxel of the box is equally accurate when the
+crop covers the projected box at every tilt (see <a class="reference internal" href="#susan.modules.SubtomoRec.halo" title="susan.modules.SubtomoRec.halo"><code class="xref py py-attr docutils literal notranslate"><span class="pre">halo</span></code></a>).  Only
+with <code class="docutils literal notranslate"><span class="pre">ctf_correction</span></code> <code class="docutils literal notranslate"><span class="pre">'none'</span></code> or <code class="docutils literal notranslate"><span class="pre">'phase_flip'</span></code>; <code class="docutils literal notranslate"><span class="pre">inversion</span></code>,
+<code class="docutils literal notranslate"><span class="pre">boost_lowfreq</span></code> and <code class="docutils literal notranslate"><span class="pre">relion_ctf</span></code> are not used.  Default: <code class="docutils literal notranslate"><span class="pre">'dfr'</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>str</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.SubtomoRec.radial_wgt">
+<span class="sig-name descname"><span class="pre">radial_wgt</span></span><a class="headerlink" href="#susan.modules.SubtomoRec.radial_wgt" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">'wbp'</span></code> only: radial weight of the frequency rho (cycles/pixel)
+normal to the tilt axis.  <code class="docutils literal notranslate"><span class="pre">'ramp'</span></code>: <code class="docutils literal notranslate"><span class="pre">(1</span> <span class="pre">-</span> <span class="pre">1/W)*W*dt*rho</span> <span class="pre">+</span> <span class="pre">1/W</span></code>, the
+exact inverse-Radon weight for the weighted average over the tilts (W
+the sum of the projection weights, dt the mean tilt step in radians);
+the low frequencies relative to the mean do not depend on the box.
+<code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>: the same, flat beyond the Crowther frequency of an
+object of the box size, <code class="docutils literal notranslate"><span class="pre">rho_c</span> <span class="pre">=</span> <span class="pre">1/(box_size*dt)</span></code>.  <code class="docutils literal notranslate"><span class="pre">'none'</span></code>: no
+weight.  The high frequencies are set by <a class="reference internal" href="#susan.modules.SubtomoRec.bandpass_fpix" title="susan.modules.SubtomoRec.bandpass_fpix"><code class="xref py py-attr docutils literal notranslate"><span class="pre">bandpass_fpix</span></code></a>.
+Default: <code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>str</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.SubtomoRec.halo">
+<span class="sig-name descname"><span class="pre">halo</span></span><a class="headerlink" href="#susan.modules.SubtomoRec.halo" title="Link to this definition">¶</a></dt>
+<dd><p>Extra pixels on each side of the crop.  <code class="docutils literal notranslate"><span class="pre">'wbp'</span></code> needs the crop to
+cover the projected box at every tilt (about <code class="docutils literal notranslate"><span class="pre">(sqrt(2)-1)/2</span></code> of the
+box for a tilt axis along x or y, more for an oblique axis);
+<code class="docutils literal notranslate"><span class="pre">'auto'</span></code> takes <code class="xref py py-meth docutils literal notranslate"><span class="pre">suggested_halo()</span></code> for the tomograms.  With
+<code class="docutils literal notranslate"><span class="pre">'dfr'</span></code> it widens the reconstructed region around the box.
+Default: <code class="docutils literal notranslate"><span class="pre">0</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>int or str</p>
 </dd>
 </dl>
 </dd></dl>
@@ -473,7 +532,9 @@ Default: <code class="docutils literal notranslate"><span class="pre">False</spa
 <dl class="py attribute">
 <dt class="sig sig-object py" id="susan.modules.SubtomoRec.verbosity">
 <span class="sig-name descname"><span class="pre">verbosity</span></span><a class="headerlink" href="#susan.modules.SubtomoRec.verbosity" title="Link to this definition">¶</a></dt>
-<dd><p>Verbosity level passed to the binary.  Default: <code class="docutils literal notranslate"><span class="pre">0</span></code>.</p>
+<dd><p>Verbosity level passed to the binary: <code class="docutils literal notranslate"><span class="pre">0</span></code> one line and the
+progress, <code class="docutils literal notranslate"><span class="pre">1</span></code> basic, <code class="docutils literal notranslate"><span class="pre">2</span></code> full (as <code class="xref py py-class docutils literal notranslate"><span class="pre">Reconstruct</span></code>).
+Default: <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>int</p>
@@ -610,6 +671,9 @@ Default: <code class="docutils literal notranslate"><span class="pre">boost_lowf
 <li><a class="reference internal" href="#">susan.modules.SubtomoRec</a><ul>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec"><code class="docutils literal notranslate"><span class="pre">SubtomoRec</span></code></a><ul>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.list_gpus_ids"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.list_gpus_ids</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.SubtomoRec.rec_mode"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.rec_mode</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.SubtomoRec.radial_wgt"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.radial_wgt</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.SubtomoRec.halo"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.halo</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.bandpass_fpix"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.bandpass_fpix</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.extra_padding"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.extra_padding</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.padding_type"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.padding_type</span></code></a></li>

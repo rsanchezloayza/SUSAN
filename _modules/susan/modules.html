@@ -263,6 +263,7 @@
 <li class="toctree-l2 has-children"><a class="reference internal" href="../../api/susan.utils.html">susan.utils</a><input aria-label="Toggle navigation of susan.utils" class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.utils.datatypes.html">susan.utils.datatypes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../api/susan.utils.functions.html">susan.utils.functions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../api/susan.utils.frame_outliers.html">susan.utils.frame_outliers</a></li>
 </ul>
 </li>
 </ul>
@@ -330,6 +331,8 @@
     <span class="n">n</span> <span class="o">=</span> <span class="n">Reference</span><span class="p">(</span><span class="n">refs_file</span><span class="p">)</span><span class="o">.</span><span class="n">n_refs</span>
     <span class="k">if</span> <span class="n">n</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
         <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="s1">'</span><span class="si">%s</span><span class="s1"> with </span><span class="si">%d</span><span class="s1"> references is experimental (not validated on data).'</span> <span class="o">%</span> <span class="p">(</span><span class="n">what</span><span class="p">,</span><span class="n">n</span><span class="p">),</span><span class="n">stacklevel</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+
+<span class="n">_WBP_HALO_MARGIN</span> <span class="o">=</span> <span class="mi">4</span>   <span class="c1"># pixels added to the projected box extent: KB support (2 per side)</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_gpu_str</span><span class="p">(</span><span class="n">list_gpus_ids</span><span class="p">):</span>
     <span class="n">gpu_str</span> <span class="o">=</span> <span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span> <span class="nb">str</span><span class="p">(</span><span class="n">num</span><span class="p">)</span> <span class="k">for</span> <span class="n">num</span> <span class="ow">in</span>  <span class="n">list_gpus_ids</span> <span class="p">)</span>
@@ -1159,12 +1162,44 @@
 <span class="sd">    reconstructed as an individual volume and written to *out_dir*.  Configure</span>
 <span class="sd">    the attributes, then call :meth:`reconstruct`.</span>
 
+<span class="sd">    The projections are cropped with ``box_size + 2*halo`` pixels, padded by</span>
+<span class="sd">    :attr:`extra_padding`, CTF corrected in Fourier space and reconstructed</span>
+<span class="sd">    into a ``box_size`` volume, either by direct Fourier reconstruction of the</span>
+<span class="sd">    whole crop (``'dfr'``, then cropped to the box) or by weighted</span>
+<span class="sd">    back-projection in real space of the box voxels (``'wbp'``).</span>
+
 <span class="sd">    .. rubric:: Attributes</span>
 
 <span class="sd">    Attributes</span>
 <span class="sd">    ----------</span>
 <span class="sd">    list_gpus_ids : list of int</span>
 <span class="sd">        GPU device IDs to use.  Default: ``[0]``.</span>
+<span class="sd">    rec_mode : str</span>
+<span class="sd">        ``'dfr'``: direct Fourier reconstruction (with the sampling-function</span>
+<span class="sd">        inversion); accurate near the box centre.  ``'wbp'``: the filtered</span>
+<span class="sd">        projections are back-projected in real space (KB interpolation, the</span>
+<span class="sd">        sum weighted by the projection weights and divided by their sum), as</span>
+<span class="sd">        IMOD's ``tilt``; every voxel of the box is equally accurate when the</span>
+<span class="sd">        crop covers the projected box at every tilt (see :attr:`halo`).  Only</span>
+<span class="sd">        with ``ctf_correction`` ``'none'`` or ``'phase_flip'``; ``inversion``,</span>
+<span class="sd">        ``boost_lowfreq`` and ``relion_ctf`` are not used.  Default: ``'dfr'``.</span>
+<span class="sd">    radial_wgt : str</span>
+<span class="sd">        ``'wbp'`` only: radial weight of the frequency rho (cycles/pixel)</span>
+<span class="sd">        normal to the tilt axis.  ``'ramp'``: ``(1 - 1/W)*W*dt*rho + 1/W``, the</span>
+<span class="sd">        exact inverse-Radon weight for the weighted average over the tilts (W</span>
+<span class="sd">        the sum of the projection weights, dt the mean tilt step in radians);</span>
+<span class="sd">        the low frequencies relative to the mean do not depend on the box.</span>
+<span class="sd">        ``'crowther'``: the same, flat beyond the Crowther frequency of an</span>
+<span class="sd">        object of the box size, ``rho_c = 1/(box_size*dt)``.  ``'none'``: no</span>
+<span class="sd">        weight.  The high frequencies are set by :attr:`bandpass_fpix`.</span>
+<span class="sd">        Default: ``'crowther'``.</span>
+<span class="sd">    halo : int or str</span>
+<span class="sd">        Extra pixels on each side of the crop.  ``'wbp'`` needs the crop to</span>
+<span class="sd">        cover the projected box at every tilt (about ``(sqrt(2)-1)/2`` of the</span>
+<span class="sd">        box for a tilt axis along x or y, more for an oblique axis);</span>
+<span class="sd">        ``'auto'`` takes :meth:`suggested_halo` for the tomograms.  With</span>
+<span class="sd">        ``'dfr'`` it widens the reconstructed region around the box.</span>
+<span class="sd">        Default: ``0``.</span>
 <span class="sd">    bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`</span>
 <span class="sd">        Bandpass in Fourier pixels of the box, applied during back-projection.  See</span>
 <span class="sd">        :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A</span>
@@ -1209,7 +1244,9 @@
 <span class="sd">    invert_contrast : bool</span>
 <span class="sd">        Invert the sign of the output volume.  Default: ``False``.</span>
 <span class="sd">    verbosity : int</span>
-<span class="sd">        Verbosity level passed to the binary.  Default: ``0``.</span>
+<span class="sd">        Verbosity level passed to the binary: ``0`` one line and the</span>
+<span class="sd">        progress, ``1`` basic, ``2`` full (as :class:`Reconstruct`).</span>
+<span class="sd">        Default: ``1``.</span>
 <span class="sd">    normalize_output : bool</span>
 <span class="sd">        Normalise the output volume to unit standard deviation.</span>
 <span class="sd">        Default: ``False``.</span>
@@ -1220,6 +1257,9 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span>          <span class="o">=</span> <span class="s1">'dfr'</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span>        <span class="o">=</span> <span class="s1">'crowther'</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">halo</span>              <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span>     <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">bandpass</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">extra_padding</span>     <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">padding_type</span>      <span class="o">=</span> <span class="s1">'noise'</span>
@@ -1231,7 +1271,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">use_align</span>         <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">relion_ctf</span>        <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">invert_contrast</span>   <span class="o">=</span> <span class="kc">False</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">verbosity</span>         <span class="o">=</span> <span class="mi">0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">verbosity</span>         <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">normalize_output</span>  <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">boost_lowfreq</span>     <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">boost_lowfreq_params</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">3</span><span class="p">,</span><span class="mi">10</span><span class="p">)</span>
 
@@ -1247,6 +1287,63 @@
 
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">format</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'mrc'</span><span class="p">,</span><span class="s1">'em'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid output format. Only "mrc" or "em" are valid'</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'dfr'</span><span class="p">,</span><span class="s1">'wbp'</span><span class="p">]:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid reconstruction mode. Only "dfr" or "wbp" are valid'</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'crowther'</span><span class="p">,</span><span class="s1">'ramp'</span><span class="p">]:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid radial weight. Only "none", "crowther" or "ramp" are valid'</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span> <span class="o">==</span> <span class="s1">'wbp'</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">ctf_correction</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'phase_flip'</span><span class="p">]:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'The "wbp" reconstruction supports only the ctf corrections "none" and "phase_flip"'</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">halo</span> <span class="o">==</span> <span class="s1">'auto'</span> <span class="ow">or</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">halo</span><span class="p">)</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">halo</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">halo</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">)):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'halo must be a non-negative integer or "auto"'</span><span class="p">)</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">suggested_halo</span><span class="p">(</span><span class="n">tomograms</span><span class="p">,</span> <span class="n">box_size</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Smallest halo whose crop covers the projected box at every used tilt of the tomograms.</span>
+
+<span class="sd">        The box is projected with each tilt's rotation and scale (no particle</span>
+<span class="sd">        rotation); its largest extent in x or y of the stack, plus the KB</span>
+<span class="sd">        interpolation support, sets the crop.</span>
+
+<span class="sd">        Parameters</span>
+<span class="sd">        ----------</span>
+<span class="sd">        tomograms : str or :class:`susan.data.Tomograms`</span>
+<span class="sd">        box_size : int</span>
+
+<span class="sd">        Returns</span>
+<span class="sd">        -------</span>
+<span class="sd">        int</span>
+<span class="sd">        """</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">susan.data</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ssa_data</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">susan.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">euZYZ_to_rotm</span>
+        <span class="n">T</span> <span class="o">=</span> <span class="n">ssa_data</span><span class="o">.</span><span class="n">Tomograms</span><span class="p">(</span><span class="n">tomograms</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tomograms</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="n">tomograms</span>
+        <span class="n">h</span> <span class="o">=</span> <span class="mf">0.5</span><span class="o">*</span><span class="nb">float</span><span class="p">(</span><span class="n">box_size</span><span class="p">)</span>
+        <span class="n">c</span> <span class="o">=</span> <span class="n">h</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">z</span><span class="p">]</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">z</span> <span class="ow">in</span> <span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)],</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+        <span class="n">ext</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">T</span><span class="o">.</span><span class="n">n_tomos</span><span class="p">):</span>
+            <span class="n">K</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">T</span><span class="o">.</span><span class="n">num_proj</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
+            <span class="n">use</span> <span class="o">=</span> <span class="n">T</span><span class="o">.</span><span class="n">proj_wgt</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:</span><span class="n">K</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">use</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">R</span> <span class="o">=</span> <span class="n">euZYZ_to_rotm</span><span class="p">(</span><span class="n">T</span><span class="o">.</span><span class="n">proj_eZYZ</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:</span><span class="n">K</span><span class="p">][</span><span class="n">use</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="n">degrees</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">p</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s1">'kij,cj-&gt;kci'</span><span class="p">,</span> <span class="n">R</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">],</span> <span class="n">c</span><span class="p">)</span><span class="o">*</span><span class="n">T</span><span class="o">.</span><span class="n">proj_scale</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:</span><span class="n">K</span><span class="p">][</span><span class="n">use</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="n">ext</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">ext</span><span class="p">,</span> <span class="nb">float</span><span class="p">((</span><span class="n">p</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="o">-</span> <span class="n">p</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">max</span><span class="p">()))</span>
+        <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">_math</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="mf">0.5</span><span class="o">*</span><span class="p">(</span><span class="n">ext</span> <span class="o">+</span> <span class="n">_WBP_HALO_MARGIN</span> <span class="o">-</span> <span class="n">box_size</span><span class="p">))))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_halo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">tomos_file</span><span class="p">,</span> <span class="n">box_size</span><span class="p">):</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">halo</span> <span class="o">==</span> <span class="s1">'auto'</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">suggested_halo</span><span class="p">(</span><span class="n">tomos_file</span><span class="p">,</span> <span class="n">box_size</span><span class="p">)</span>
+        <span class="n">h</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">halo</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span> <span class="o">==</span> <span class="s1">'wbp'</span><span class="p">:</span>
+            <span class="n">s</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">suggested_halo</span><span class="p">(</span><span class="n">tomos_file</span><span class="p">,</span> <span class="n">box_size</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">h</span> <span class="o">&lt;</span> <span class="n">s</span><span class="p">:</span>
+                <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+                <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="s1">'halo </span><span class="si">%d</span><span class="s1"> is below the suggested </span><span class="si">%d</span><span class="s1">: the box corners miss data at some tilts.'</span> <span class="o">%</span> <span class="p">(</span><span class="n">h</span><span class="p">,</span><span class="n">s</span><span class="p">),</span><span class="n">stacklevel</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">h</span>
 
 <div class="viewcode-block" id="SubtomoRec.get_args">
 <a class="viewcode-back" href="../../api/susan.modules.SubtomoRec.html#susan.modules.SubtomoRec.get_args">[docs]</a>
@@ -1281,6 +1378,9 @@
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -n_threads </span><span class="si">%d</span><span class="s1">'</span>     <span class="o">%</span> <span class="n">n_threads</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -gpu_list '</span>        <span class="o">+</span> <span class="n">gpu_str</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -box_size </span><span class="si">%d</span><span class="s1">'</span>      <span class="o">%</span> <span class="n">box_size</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -halo </span><span class="si">%d</span><span class="s1">'</span>          <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_halo</span><span class="p">(</span><span class="n">tomos_file</span><span class="p">,</span><span class="n">box_size</span><span class="p">)</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -rec_mode '</span>        <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -radial_wgt '</span>      <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -pad_size </span><span class="si">%d</span><span class="s1">'</span>      <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">extra_padding</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -pad_type '</span>        <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">padding_type</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -norm_type '</span>       <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span>
@@ -1296,6 +1396,7 @@
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -invert </span><span class="si">%d</span><span class="s1">'</span>        <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">invert_contrast</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -norm_output </span><span class="si">%d</span><span class="s1">'</span>   <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_output</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -boost_lowfq </span><span class="si">%f</span><span class="s1">,</span><span class="si">%f</span><span class="s1">,</span><span class="si">%f</span><span class="s1">'</span> <span class="o">%</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">boost_lowfreq</span><span class="o">.</span><span class="n">scale</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">boost_lowfreq</span><span class="o">.</span><span class="n">value</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">boost_lowfreq</span><span class="o">.</span><span class="n">decay</span><span class="p">)</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -verbosity </span><span class="si">%d</span><span class="s1">'</span>     <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">verbosity</span>
         <span class="k">return</span> <span class="n">args</span></div>
 
     
