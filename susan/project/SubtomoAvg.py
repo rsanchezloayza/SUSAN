@@ -177,7 +177,7 @@ class SubtomoAvgBase:
         if not _file_exists(self.prj_name):
             _makedirs(self.prj_name)
         self._prj = dict(box_size=box_size, tomogram_file='', initial_reference='', initial_particles='',
-                         use_2d_stats=0, use_ctf_stats=0, current=[0, None], previous=None, running=None,
+                         initial_reliability='', use_2d_stats=0, use_ctf_stats=0, current=[0, None], previous=None, running=None,
                          history=[], checkpoints={})
         if self._rolling:
             self._prj['stats'] = {}
@@ -209,6 +209,7 @@ class SubtomoAvgBase:
         self._prj = dict(box_size=int(args['box_size']), tomogram_file=args.get('tomogram_file', ''),
                          initial_reference=args.get('initial_reference', ''),
                          initial_particles=args.get('initial_particles', ''),
+                         initial_reliability=args.get('initial_reliability', ''),
                          use_2d_stats=int(args.get('use_2d_stats', 0)), use_ctf_stats=int(args.get('use_ctf_stats', 0)),
                          current=[last, _ITE_DIR % last if last else None],
                          previous=[last - 1, _ITE_DIR % (last - 1) if last > 1 else None] if last else None,
@@ -282,6 +283,14 @@ class SubtomoAvgBase:
     @initial_particles.setter
     def initial_particles(self, value):
         self._set('initial_particles', value)
+
+    @property
+    def initial_reliability(self) -> str:
+        return self._state().get('initial_reliability', '')
+
+    @initial_reliability.setter
+    def initial_reliability(self, value):
+        self._set('initial_reliability', value)
 
     @property
     def use_2d_stats(self) -> int:
@@ -853,6 +862,19 @@ class SubtomoAvg(SubtomoAvgCore):
     .. attribute:: initial_particles
        :type: str
 
+    .. attribute:: initial_reliability
+       :type: str
+
+       A ``.reliability.npz`` from another project with the same particles and
+       tilts (e.g. the bin2 project for a bin1 one), used as the reliability of
+       iteration 0 while this project has no statistics of its own
+       (:attr:`use_2d_stats` and :attr:`use_ctf_stats` 0): the 3-D alignment
+       and the reconstruction use it, and every iteration passes it on.  Its
+       components are in physical units (Angstroms^2) and conservative at a
+       finer binning (bin2 shift and angle uncertainties are larger).  Rows are
+       matched by ``ptcl_id``; a different number of tilts is an error.
+       Default: ``''`` (none).
+
     .. rubric:: GPU & processing
 
     .. attribute:: list_gpus_ids
@@ -960,6 +982,17 @@ class SubtomoAvg(SubtomoAvgCore):
        there is one, otherwise the second CC peak.  ``None``: the
        :attr:`cc_threshold` selection only.  Default: ``SolverHighRes()``.
 
+       The reliability it computes (per-tilt scale, B_shift, B_ang, B_tilt;
+       :meth:`SolverHighRes.components`) is kept in
+       ``particles.reliability.npz``.  The next iteration reuses its parent's
+       file while :attr:`use_2d_stats` and :attr:`use_ctf_stats` are unchanged
+       (the statistics are not read again), and a 3-D alignment uses it: the
+       aligner input gets ``prj_w`` = ``sqrt(prj_w * scale)`` and ``def_ExFl``
+       += B_tilt (relative to the best tilt of the tomogram and half-set) +
+       B_shift + B_ang, a matched-filter weighting of the correlation; the
+       aligned particles get the input ``prj_w``, ``def_mres``, ``def_Bfct``
+       and ``def_ExFl`` back.
+
     .. attribute:: use_2d_stats
        :type: int
 
@@ -967,8 +1000,8 @@ class SubtomoAvg(SubtomoAvgCore):
        :attr:`solver_highres`, ``0`` none.  Set to the iteration by every 2-D
        iteration with ``'alignment_stats'`` or ``'alignment_covar'`` (before
        :attr:`solver_highres`, so it uses its own); kept in ``project.json``.
-       :meth:`set_iteration_3D` and :meth:`set_iteration_2D` set it to ``0``
-       (their alignments move the particles away from the statistics).  A missing file or a different number of particles skips that
+       :meth:`set_iteration_2D` sets it to ``0`` (its alignment re-fits every
+       projection); 3-D iterations keep it.  A missing file or a different number of particles skips that
        part with a warning.  A later ``'refinement_covar'`` CTF iteration
        (:attr:`use_ctf_stats`) replaces its shift posterior.
 
@@ -980,8 +1013,8 @@ class SubtomoAvg(SubtomoAvgCore):
        or ``'refinement_covar'`` (``particles.stats.npz``: the shift
        posterior and the CC at the refined CTF; when later than
        :attr:`use_2d_stats` its shift posterior gives B_shift).
-       :meth:`set_iteration_3D` and :meth:`set_iteration_2D` set it to ``0``
-       when it points to ``'refinement_covar'`` evidence.
+       :meth:`set_iteration_2D` sets it to ``0`` when it points to
+       ``'refinement_covar'`` evidence; 3-D iterations keep it.
 
     .. attribute:: max_tilt_reconstruction
        :type: None, float, or array-like of length 2
@@ -1200,11 +1233,11 @@ class SubtomoAvg(SubtomoAvgCore):
         return f if _file_exists(f) else _ssa_io.ali_stats.path(ptcl_rslt)
 
     def set_iteration_3D(self):
-        """3-D alignment (``'alignment'``); :attr:`use_2d_stats` = 0, and :attr:`use_ctf_stats` = 0 when it points to
-        ``'refinement_covar'`` evidence (the 3-D search moves the particles away from the statistics)."""
+        """3-D alignment (``'alignment'``).  :attr:`use_2d_stats` and :attr:`use_ctf_stats` are kept: the alignment
+        and the reconstruction use the reliability of the latest statistics (:attr:`solver_highres`); set them to 0
+        after the preset for a plain 3-D iteration."""
         self._apply_preset('3D', [(self, 'iteration_type', 3, 'iteration_type'),
-                                  (self.aligner, 'output_type', 'alignment', 'aligner.output_type'),
-                                  (self, 'use_2d_stats', 0, 'use_2d_stats')] + self._drop_ctf_covar())
+                                  (self.aligner, 'output_type', 'alignment', 'aligner.output_type')])
 
     def set_iteration_2D(self):
         """2-D alignment, free per particle and projection (``'alignment'``, no priors); :attr:`use_2d_stats` = 0 (and
@@ -1319,14 +1352,21 @@ class SubtomoAvg(SubtomoAvgCore):
 
         print('  [%dD Alignment] Start:' % ite_type)
         t0 = _ssa_utils.time_now()
+        ptcls_in = prv.ptcl_rslt
+        R = self._reliability(cur, prv, prv.ptcl_rslt) if ite_type == 3 else None
+        if R is not None:
+            ptcls_in = self._aligner_input(prv, cur, R)
         if self.mpi.arg > 1:
             self.aligner.mpi.cmd = self.mpi.cmd
             self.aligner.mpi.arg = self.mpi.arg
             self.aligner.align_mpi(cur.ptcl_rslt, prv.reference,
-                                   self.tomogram_file, prv.ptcl_rslt, self.box_size)
+                                   self.tomogram_file, ptcls_in, self.box_size)
         else:
             self.aligner.align(cur.ptcl_rslt, prv.reference,
-                               self.tomogram_file, prv.ptcl_rslt, self.box_size)
+                               self.tomogram_file, ptcls_in, self.box_size)
+        if R is not None:
+            self._restore_fields(prv.ptcl_rslt, cur.ptcl_rslt)
+            _rm(ptcls_in)
         elapsed = _ssa_utils.time_now() - t0
         print('  [%dD Alignment] Finished. Elapsed time: %.1f seconds (%s).'
               % (ite_type, elapsed.total_seconds(), str(elapsed)))
@@ -1493,17 +1533,100 @@ class SubtomoAvg(SubtomoAvgCore):
         return r if r > 0 else None
 
     def _solve_highres(self, ptcls, cur, prv):
-        """Particles of the reconstruction from the statistics of :attr:`use_2d_stats` and :attr:`use_ctf_stats`."""
-        f2d = self._stats_file(self.use_2d_stats, _ssa_io.ali_stats.path, '2D')
-        fct = self._stats_file(self.use_ctf_stats, self._ctf_stats_path, 'CTF')
-        null = self._null_baseline(ptcls) if f2d is not None else None
-        if self.solver_highres.verbosity:
-            print('    Reconstruction particles from the statistics: 2D %s, CTF %s.' % (
-                ('iteration %d (%s baseline)' % (self.use_2d_stats, 'null' if null is not None else 'second peak')) if f2d else 'none',
-                ('iteration %d' % self.use_ctf_stats) if fct else 'none'))
-        return self.solver_highres.solve(ptcls, f2d, fct, self.tomogram_file, cc_threshold=self.cc_threshold,
-                                         null_baseline=null, radius=self._mask_radius(prv),
-                                         latest='ctf' if self.use_ctf_stats > self.use_2d_stats else '2d')
+        """Particles of the reconstruction from the reliability (:meth:`_reliability`), which is saved with the
+        particles of the iteration."""
+        R = self._reliability(cur, prv, ptcls)
+        self._rel_cache = None
+        if R is not None and not _np.array_equal(R['ptcl_id'], ptcls.ptcl_id.flatten()):
+            R = _ssa_io.reliability.match(R, ptcls)
+        P = self.solver_highres.apply(ptcls, R, cc_threshold=self.cc_threshold)
+        if R is not None:
+            _ssa_io.reliability.write(_ssa_io.reliability.path(cur.ptcl_rslt), R)
+        return P
+
+    def _reliability(self, cur, prv, ptcls):
+        """Reliability of the iteration (:mod:`susan.io.reliability`), None without :attr:`solver_highres` or anything
+        to give it.  The parent's file when it was made from the statistics in use (:attr:`initial_reliability` for
+        iteration 0, while there are none), else :meth:`SolverHighRes.components` of the statistics of
+        :attr:`use_2d_stats` and :attr:`use_ctf_stats`.  ptcls: Particles or a path, read only when needed."""
+        if self.solver_highres is None:
+            return None
+        key = (self.use_2d_stats, self.use_ctf_stats)
+        tag = (cur.ite_dir, prv.ptcl_rslt, key)
+        c = getattr(self, '_rel_cache', None)
+        if c is not None and c[0] == tag:
+            return c[1]
+        load = lambda: _ssa_data.Particles(ptcls) if isinstance(ptcls, str) else ptcls
+        R, how = None, None
+        f = self.initial_reliability if prv.ite == 0 else _ssa_io.reliability.path(prv.ptcl_rslt)
+        if f and _file_exists(f):
+            Rp = _ssa_io.reliability.read(f)
+            src = (0, 0) if prv.ite == 0 else Rp['source']
+            if src == key and (prv.ite == 0 or Rp['weights'] in (None, self.solver_highres.weights)):
+                R = _ssa_io.reliability.match(Rp, load())
+                how = 'initial_reliability' if prv.ite == 0 else ('iteration %d' % prv.ite)
+        elif prv.ite == 0 and f:
+            raise ValueError('initial_reliability %s does not exist.' % f)
+        if R is None and key != (0, 0):
+            P = load()
+            f2d = self._stats_file(self.use_2d_stats, _ssa_io.ali_stats.path, '2D')
+            fct = self._stats_file(self.use_ctf_stats, self._ctf_stats_path, 'CTF')
+            null = self._null_baseline(P) if f2d is not None else None
+            R = self.solver_highres.components(P, f2d, fct, self.tomogram_file, null_baseline=null,
+                                               radius=self._mask_radius(prv),
+                                               latest='ctf' if self.use_ctf_stats > self.use_2d_stats else '2d')
+            how = 'statistics: 2D %s, CTF %s' % (
+                ('iteration %d (%s baseline)' % (key[0], 'null' if null is not None else 'second peak')) if f2d else 'none',
+                ('iteration %d' % key[1]) if fct else 'none')
+            if all(R[k] is None for k in _ssa_io.reliability.COMPONENTS):
+                R = None
+        if R is not None:
+            R['source'] = key
+            print('    Reliability from %s: %s.' % (how, ', '.join(
+                k for k in _ssa_io.reliability.COMPONENTS if R[k] is not None)))
+        self._rel_cache = (tag, R)
+        return R
+
+    def _aligner_input(self, prv, cur, R):
+        """3-D aligner input: the particles of prv with prj_w = sqrt(prj_w scale) and def_ExFl += B_tilt (relative to
+        the best tilt of each tomogram and half-set) + B_shift + B_ang; returns its path."""
+        Q = _ssa_data.Particles(prv.ptcl_rslt)
+        if not _np.array_equal(R['ptcl_id'], Q.ptcl_id.flatten()):
+            R = _ssa_io.reliability.match(R, Q)
+        n, K = Q.prj_w.shape
+        on = Q.prj_w > 0
+        w = Q.prj_w.astype(_np.float64)
+        if R['scale'] is not None:
+            w = w * R['scale']
+        Q.prj_w[:] = _np.sqrt(_np.maximum(w, 0)) * on
+        E = _np.zeros((n, K))
+        for k in ('b_shift', 'b_ang'):
+            if R[k] is not None:
+                E += R[k]
+        if R['b_tilt'] is not None:
+            tid, hid = Q.tomo_id.flatten(), Q.half_id.flatten()
+            B = _np.asarray(R['b_tilt'], dtype=_np.float64)
+            for t, h in set(zip(tid, hid)):
+                m = (tid == t) & (hid == h)
+                if _np.isfinite(B[m]).any():
+                    E[m] += _np.nan_to_num(B[m] - _np.nanmin(B[m]))
+        Q.def_ExFl[:, :K] = Q.def_ExFl[:, :K] + E
+        print('    Aligner input from the reliability: prj_w = sqrt(prj_w scale) median %.3f, def_ExFl += median %.1f A^2 '
+              '(p99 %.1f).' % (_np.median(Q.prj_w[on]) if on.any() else 0, _np.median(E[on]) if on.any() else 0,
+                               _np.percentile(E[on], 99) if on.any() else 0))
+        out = cur.ite_dir + 'aligner_input.ptclsraw'
+        Q.save(out)
+        return out
+
+    @staticmethod
+    def _restore_fields(ptcls_in, ptcls_out):
+        """The reliability fields of the input (prj_w, def_mres, def_Bfct, def_ExFl) back in the aligned particles."""
+        P, O = _ssa_data.Particles(ptcls_in), _ssa_data.Particles(ptcls_out)
+        if not _np.array_equal(P.ptcl_id, O.ptcl_id):
+            raise RuntimeError('The aligned particles are not the input particles: %s' % ptcls_out)
+        for f in ('prj_w', 'def_mres', 'def_Bfct', 'def_ExFl'):
+            getattr(O, f)[:] = getattr(P, f)
+        O.save(ptcls_out)
 
     # ------------------------------------------------------------------
     # Null of the 2-D statistics
@@ -1953,6 +2076,9 @@ class SubtomoAvg(SubtomoAvgCore):
         cur, prv : _IterationFiles
         """
         print('  [Aligned particles] Processing:')
+        f_rel = _ssa_io.reliability.path(cur.ptcl_rslt)
+        if _file_exists(f_rel):
+            _rm(f_rel)
         ptcls_in = _ssa_data.Particles(cur.ptcl_rslt)
         ite_type = self._validate_iteration_type()
         ali_out = self.aligner.output_type if ite_type == 2 else None

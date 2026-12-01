@@ -61,6 +61,11 @@ class SolverHighRes:
        cut-off: set ``set_max_res = False`` there;
     4. selection: with ``cc_threshold``, the fraction of the particles kept per class and half-set, by ali_cc.
 
+    :meth:`solve` is :meth:`components` (the reliability of every particle and projection, before the selection:
+    the per-tilt scale, B_shift, B_ang and B_tilt, the last computed whenever there are pooled CTF statistics) followed
+    by :meth:`apply` (the fields above and the selection).  :class:`susan.project.SubtomoAvg` keeps the reliability in
+    ``particles.reliability.npz`` (:mod:`susan.io.reliability`) for the 3D alignment and the next reconstructions.
+
     The statistics are recognized by their content (:func:`susan.io.ali_stats.kind`): ``stats_2d`` from
     ``'alignment_stats'`` (with Solver2D) or ``'alignment_covar'``; ``stats_ctf`` the pooled ``.ctfstats.npz`` of
     ``'refinement_stats'`` or the ``.stats.npz`` of ``'refinement_covar'`` (shift posterior and CC at the refined CTF;
@@ -104,7 +109,7 @@ class SolverHighRes:
 
     def solve(self, ptcls, stats_2d=None, stats_ctf=None, tomos=None, cc_threshold=None, null_baseline=None, radius=None,
               latest='2d'):
-        """Reconstruction particles.
+        """Reconstruction particles: :meth:`apply` of :meth:`components`.
 
         Parameters
         ----------
@@ -138,7 +143,21 @@ class SolverHighRes:
         :class:`susan.data.Particles`
             The selected particles (a copy) with prj_w, def_Bfct and def_mres set.
         """
-        P = _ssa_data.Particles(ptcls) if isinstance(ptcls, str) else ptcls.copy()
+        P = _ssa_data.Particles(ptcls) if isinstance(ptcls, str) else ptcls
+        R = self.components(P, stats_2d, stats_ctf, tomos, null_baseline, radius, latest)
+        return self.apply(P, R, cc_threshold)
+
+    def components(self, ptcls, stats_2d=None, stats_ctf=None, tomos=None, null_baseline=None, radius=None, latest='2d'):
+        """Reliability of every particle and projection, before any selection (parameters as in :meth:`solve`).
+
+        Returns
+        -------
+        dict
+            The keys of :mod:`susan.io.reliability` (rows: the particles; ``source`` not set): ``scale`` (multiplier
+            of prj_w, None without weights or unsolved projections), ``b_shift``, ``b_ang``, ``b_tilt`` (None when
+            the statistics do not give them), ``weights`` and ``b_shift_src`` (``'2d'``, ``'ctf'`` or None).
+        """
+        P = _ssa_data.Particles(ptcls) if isinstance(ptcls, str) else ptcls
         if latest not in ('2d', 'ctf'):
             raise ValueError("latest must be '2d' or 'ctf'")
         S = self._read(stats_2d, _ali_stats, 'projections/stats', P.n_ptcl, 'The 2D statistics')
@@ -163,14 +182,14 @@ class SolverHighRes:
         if src == 'ctf' and C is None and E is None:
             _warnings.warn("weights='ctf' without usable CTF statistics: using '2d'.", RuntimeWarning, stacklevel=2)
             src = '2d'
-        if self.set_bfactor and self.b_tilt and C is None and E is not None:
-            _warnings.warn('B_tilt needs the pooled CTF statistics (refinement_stats): skipped.', RuntimeWarning, stacklevel=2)
-        self.used = dict(weights=None, b_tilt=False, b_shift=False, max_res=False)
+        R = dict(ptcl_id=P.ptcl_id.flatten().astype(_np.uint32), tomo_id=P.tomo_id.flatten().astype(_np.uint32),
+                 scale=None, b_shift=None, b_ang=None, b_tilt=None, weights=None, b_shift_src=None)
         amp = {}
-        if C is not None and (src == 'ctf' or (self.set_bfactor and self.b_tilt)):
+        if C is not None:
             ctf = _SolverCTF()
             ctf.verbosity = 2 if self.verbosity > 1 else 0
             amp = ctf.tilt_amplitudes(C, P, tomos)
+            R['b_tilt'] = self._tilt_b(amp, tid, hid, n, K)
         T = E if (E is not None and (latest == 'ctf' or S is None)) else S
         post_cov = None if T is None else T.get('projections/post_cov')
         solved = None if post_cov is None else _np.isfinite(post_cov[:, :K, 0])
@@ -180,25 +199,18 @@ class SolverHighRes:
         elif S is not None:
             f = self._scale_2d(P, S, null_baseline, tid, hid, n, K)
         if f is not None:
-            self.used['weights'] = src
-            P.prj_w[:] = self._normalize(P.prj_w.astype(_np.float64), f, solved)
+            R['weights'] = src
+            R['scale'] = self._scale(P.prj_w.astype(_np.float64), f, solved)
         elif solved is not None:
-            P.prj_w[~solved] = 0
-        if self.set_bfactor:
-            B = _np.zeros((n, K))
-            if amp:
-                B += self._tilt_b(amp, tid, hid, n, K)
-                self.used['b_tilt'] = True
-            if T is not None:
-                if post_cov is None:
-                    _warnings.warn('The 2D statistics have no projections/post_cov (made by Solver2D.solve): B_shift '
-                                   'skipped.', RuntimeWarning, stacklevel=2)
-                else:
-                    B += self._shift_b(post_cov[:, :K], T, tid, n)
-                    self.used['b_shift'] = 'ctf' if T is E else '2d'
-            if self.used['b_tilt'] or self.used['b_shift']:
-                P.def_Bfct[:, :K] = B
-        if self.set_max_res and S is not None:
+            R['scale'] = solved.astype(_np.float64)
+        if T is not None:
+            if post_cov is None:
+                _warnings.warn('The 2D statistics have no projections/post_cov (made by Solver2D.solve): B_shift '
+                               'skipped.', RuntimeWarning, stacklevel=2)
+            else:
+                R['b_shift'] = self._shift_b(post_cov[:, :K], T, tid, n)
+                R['b_shift_src'] = 'ctf' if T is E else '2d'
+        if S is not None:
             if 'projections/ang_var' not in S:
                 _warnings.warn('The 2D statistics have no projections/ang_var (made by Solver2D.solve): max_res '
                                'skipped.', RuntimeWarning, stacklevel=2)
@@ -208,7 +220,54 @@ class SolverHighRes:
                 with _np.errstate(invalid='ignore'), _warnings.catch_warnings():
                     _warnings.simplefilter('ignore', RuntimeWarning)
                     var = _np.nanmean(S['projections/ang_var'][:, :K].astype(_np.float64), -1) * _math.radians(1) ** 2
-                    P.def_mres[:, :K] = _np.nan_to_num(radius * _np.sqrt(var) / _MRES_SIGMA)
+                    R['b_ang'] = _np.nan_to_num(8 * _math.pi ** 2 * radius ** 2 * var)
+        return R
+
+    def apply(self, ptcls, R, cc_threshold=None):
+        """Reconstruction particles from the reliability R (:meth:`components`, or :func:`susan.io.reliability.read`
+        matched to the particles), and the selection.
+
+        - ``prj_w`` = input times ``scale``;
+        - ``def_Bfct`` = ``b_tilt`` (only with :attr:`b_tilt`; 0 where not estimated) + ``b_shift``, when either is
+          used and :attr:`set_bfactor`;
+        - ``def_mres`` = ``sqrt(b_ang / (8 pi^2)) / 0.187`` with :attr:`set_max_res`.
+
+        Parameters
+        ----------
+        ptcls : str or :class:`susan.data.Particles`
+        R : dict or None
+            None: the selection only.
+        cc_threshold : float, optional
+            Fraction of the particles kept per class and half-set, by ali_cc.  ``None``: all the particles.
+
+        Returns
+        -------
+        :class:`susan.data.Particles`
+        """
+        P = _ssa_data.Particles(ptcls) if isinstance(ptcls, str) else ptcls.copy()
+        n, K = P.prj_w.shape
+        hid = P.half_id.flatten().astype(int)
+        self.used = dict(weights=None, b_tilt=False, b_shift=False, max_res=False)
+        if R is not None:
+            if R.get('scale') is not None:
+                P.prj_w[:] = P.prj_w.astype(_np.float64) * R['scale']
+                self.used['weights'] = R.get('weights')
+            if self.set_bfactor:
+                B = _np.zeros((n, K))
+                if self.b_tilt:
+                    if R.get('b_tilt') is None:
+                        _warnings.warn('B_tilt needs the pooled CTF statistics (refinement_stats): skipped.',
+                                       RuntimeWarning, stacklevel=2)
+                    else:
+                        B += _np.nan_to_num(R['b_tilt'])
+                        self.used['b_tilt'] = True
+                if R.get('b_shift') is not None:
+                    B += R['b_shift']
+                    self.used['b_shift'] = R.get('b_shift_src') or True
+                if self.used['b_tilt'] or self.used['b_shift']:
+                    P.def_Bfct[:, :K] = B
+            if self.set_max_res and R.get('b_ang') is not None:
+                P.def_mres[:, :K] = _np.sqrt(_np.asarray(R['b_ang'], dtype=_np.float64) / (8 * _math.pi ** 2)) / _MRES_SIGMA
                 self.used['max_res'] = True
         if cc_threshold is not None:
             keep = hid > 0
@@ -292,12 +351,12 @@ class SolverHighRes:
         return f
 
     def _tilt_b(self, amp, tid, hid, n, K):
-        """(n, K) relative B of the projection of each particle (0 where not estimated)."""
-        B = _np.zeros((n, K))
+        """(n, K) relative B of the projection of each particle (NaN where not estimated)."""
+        B = _np.full((n, K), _np.nan)
         for t, h in set(zip(tid, hid)):
             r = self._lookup(amp, t, h)
             if r is not None:
-                B[(tid == t) & (hid == h), :len(r['B'])] = _np.nan_to_num(r['B'][:K])
+                B[(tid == t) & (hid == h), :len(r['B'])] = r['B'][:K]
         return B
 
     @staticmethod
@@ -310,12 +369,12 @@ class SolverHighRes:
         return _np.nan_to_num(8 * _math.pi ** 2 * s2)
 
     @staticmethod
-    def _normalize(w, f, solved):
-        """w times the scale f (negative: 0; NaN: the median), mean 1 over all the valid projections (the signal
-        differences between tomograms are kept); 0 where unsolved."""
+    def _scale(w, f, solved):
+        """Multiplier of w: the scale f (negative: 0; NaN: the median) over its mean on the valid projections (w > 0;
+        the signal differences between tomograms are kept); 0 where unsolved."""
         on = w > 0
         f = _np.where(_np.isfinite(f), _np.maximum(f, 0), _np.nanmedian(f[on]) if _np.isfinite(f[on]).any() else 1.0)
-        w = w * f / (max(_np.mean(f[on]), 1e-12) if on.any() else 1.0)
+        f = f / (max(_np.mean(f[on]), 1e-12) if on.any() else 1.0)
         if solved is not None:
-            w[~solved] = 0
-        return w
+            f[~solved] = 0
+        return f

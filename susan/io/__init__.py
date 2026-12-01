@@ -22,6 +22,7 @@ from . import tlt
 from . import xf
 from . import ali_stats
 from . import ctf_stats
+from . import reliability
 __all__ = []
-__all__.extend(['mrc','em','tlt', 'xf', 'ali_stats', 'ctf_stats'])
+__all__.extend(['mrc','em','tlt', 'xf', 'ali_stats', 'ctf_stats', 'reliability'])
 
