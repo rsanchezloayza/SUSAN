@@ -48,7 +48,7 @@
 #define ASTIG_SIGMA       3.0     /// series astigmatism kept above this many standard errors
 #define SCAN_HALF_WIDTH   2500.0f /// A, defocus scan around each start
 #define SCAN_STEP         50.0f   /// A
-#define SCAN_FINE_STEP    5.0f    /// A
+#define PEAK_HALF_WIDTH   4       /// bins around the maximum of a linearized PS for its centroid
 
 /// The per-projection SNR is measured over the first CTF peak, from this
 /// fraction of the first zero out to the zero itself.  Anchoring to the zero
@@ -66,6 +66,47 @@
 /// Order 0 leaves the background slope in the CTF term and inverts the sign;
 /// order 4 starts absorbing the CTF peak itself.
 #define SNR_BAND_BG_ORDER 2
+
+namespace CtfLin {
+
+/// Weighted centroid and spread of p over [ix0,ix1]. A blank slice (weights summing to ~0) keeps the carried-in
+/// values, so the peak tracking is not poisoned with NaN.
+inline void estimate_mu_sigma(float&mu,float&sigma,const float*p,int ix0,int ix1) {
+    float acc = 0, mu_ws = 0;
+    for(int ix=ix0;ix<=ix1;ix++) {
+        mu_ws += p[ix]*ix;
+        acc   += p[ix];
+    }
+    if( fabsf(acc) < SUSAN_FLOAT_TOL )
+        return;
+    float l_mu = mu_ws/acc, l_sig = 0;
+    for(int ix=ix0;ix<=ix1;ix++)
+        l_sig += p[ix]*((ix-l_mu)*(ix-l_mu));
+    mu    = l_mu;
+    sigma = sqrtf(l_sig/acc);
+}
+
+/// Centroid (and spread) of the highest bin of p in [lo,hi] over +-PEAK_HALF_WIDTH bins, p of length m.
+inline float peak_centroid(const float*p,int lo,int hi,int m,float*sigma=0) {
+    int m_max = lo;
+    for(int i=lo;i<=hi;i++)
+        if( p[i] > p[m_max] ) m_max = i;
+    float mu = m_max, sg = 0;
+    estimate_mu_sigma(mu,sg,p,std::max(m_max-PEAK_HALF_WIDTH,0),std::min(m_max+PEAK_HALF_WIDTH,m-1));
+    if( sigma ) *sigma = sg;
+    return mu;
+}
+
+/// The defocus maps linearly onto the periodogram bin, so def_range bounds the peak search directly. An unset
+/// range falls back to every bin.
+inline void defocus_index_range(int&lo,int&hi,float def_min,float def_max,float lin_fpix_to_defocus,int m) {
+    lo = int( floorf( def_min/lin_fpix_to_defocus ) );
+    hi = int( ceilf ( def_max/lin_fpix_to_defocus ) );
+    if( lo < 1 ) lo = 1;
+    if( hi <= lo || hi > m-1 ) hi = m-1;
+}
+
+}
 
 class CtfLinearizer1D{
 
@@ -102,10 +143,6 @@ public:
     int   log_level;
 
     char filename[SUSAN_FILENAME_LENGTH];
-
-    float u0;
-    float s0;
-    int   k0;
 
     int   def_ix_min;
     int   def_ix_max;
@@ -161,89 +198,32 @@ public:
         dechirp_cs   = info->dechirp_cs;
         dechirp_coef = Math::get_dechirp_coef(lambda,p_tomo->CS,new_apix);
 
-        set_defocus_search_range(info->def_min,info->def_max);
+        CtfLin::defocus_index_range(def_ix_min,def_ix_max,info->def_min,info->def_max,lin_fpix_to_defocus,int(M));
     }
 
-    /// The defocus maps linearly onto the periodogram bin, so def_range bounds
-    /// the peak search directly.  An unset range falls back to every bin.
-    void set_defocus_search_range(float def_min,float def_max) {
-        def_ix_min = int( floorf( def_min/lin_fpix_to_defocus ) );
-        def_ix_max = int( ceilf ( def_max/lin_fpix_to_defocus ) );
-        if( def_ix_min < 1 ) def_ix_min = 1;
-        if( def_ix_max <= def_ix_min || def_ix_max > int(M)-1 ) def_ix_max = int(M)-1;
-    }
-
+    /// Tomogram defocus from the peak of the tilt-averaged linearized PS; c_defocus: each projection's own peak.
     float get_rough_estimate(const char*out_dir,float*input) {
 
         preprocess(input);
         radial_average();
         calculate_power_spectrum();
 
-        cudaMemcpy( (void*)c_linear, (const void*)g_power.ptr, sizeof(float)*M*K, cudaMemcpyDeviceToHost);
-        save_gpu_mrc(c_linear,g_power.ptr,M,K,1,out_dir,"ps_lin_raw.mrc",2);
+        const int m = int(M);
+        cudaMemcpy( (void*)c_linear, (const void*)g_power.ptr, sizeof(float)*m*int(K), cudaMemcpyDeviceToHost);
+        if( log_level > 1 ) {
+            sprintf(filename,"%s/ps_lin_raw.mrc",out_dir);
+            Mrc::write(c_linear,m,int(K),1,filename);
+        }
 
-        float max_val=0;
-        float *tmp = new float[int(M)];
-        int ix0,ix1;
-
-        /// AVERAGE ALL PROJECTIONS
-        for(int m=0;m<M;m++)
-            tmp[m] = 0;
+        std::vector<float> avg(m,0.0f);
+        for(int k=0;k<K;k++)
+            for(int i=def_ix_min;i<=def_ix_max;i++)
+                avg[i] += c_linear[i+k*m];
+        float u0 = CtfLin::peak_centroid(avg.data(),def_ix_min,def_ix_max,m);
 
         for(int k=0;k<K;k++)
-            for(int m=def_ix_min;m<=def_ix_max;m++) {
-                if( c_linear[m+k*int(M)] > max_val ) {
-                    max_val = c_linear[m+k*int(M)];
-                    k0 = k;
-                }
-                tmp[m] += c_linear[m+k*int(M)];
-            }
+            c_defocus[k] = lin_fpix_to_defocus*CtfLin::peak_centroid(c_linear+k*m,def_ix_min,def_ix_max,m);
 
-        max_val = 0;
-        for(int m=def_ix_min;m<=def_ix_max;m++) {
-            if( tmp[m] > max_val ) {
-                max_val = tmp[m];
-                u0 = m;
-            }
-        }
-
-        /// GET INITIAL U0 AND S0
-        estimate_mu_sigma(u0,s0,tmp,fmax(int(u0)-4,0),fmin(int(u0)+4,M-1));
-
-        /// GO FROM CENTRAL TO THE END
-        float u = u0;
-        float s = s0;
-        for(int k=k0;k<K;k++) {
-            int P = int(ceilf(3*s));
-            ix0 = int(fmax(fmin(u0,u)-P,0));
-            ix1 = int(fmin(fmax(u0,u)+P,M-1));
-            estimate_mu_sigma(u,s,c_linear+(k*int(M)),ix0,ix1);
-            c_defocus[k] = lin_fpix_to_defocus*u;
-        }
-
-        /// GO FROM CENTRAL TO THE BEGINNING
-        u = u0;
-        s = s0;
-        for(int k=k0-1;k>=0;k--) {
-            int P = int(ceilf(3*s));
-            ix0 = int(fmax(fmin(u0,u)-P,0));
-            ix1 = int(fmin(fmax(u0,u)+P,M-1));
-            estimate_mu_sigma(u,s,c_linear+(k*int(M)),ix0,ix1);
-            c_defocus[k] = lin_fpix_to_defocus*u;
-        }
-
-        /// Per tilt: each projection's own peak (the tracking above only bounds where it may lie).
-        for(int k=0;k<K;k++) {
-            float*p = c_linear+(k*int(M));
-            int m_max = def_ix_min;
-            for(int m=def_ix_min;m<=def_ix_max;m++)
-                if( p[m] > p[m_max] ) m_max = m;
-            float mu = m_max, sg = 0;
-            estimate_mu_sigma(mu,sg,p,int(fmax(m_max-4,0)),int(fmin(m_max+4,M-1)));
-            c_defocus[k] = lin_fpix_to_defocus*mu;
-        }
-
-        delete [] tmp;
         return lin_fpix_to_defocus*u0;
     }
 
@@ -303,41 +283,6 @@ protected:
         GpuKernels::divide<<<grd_rad,blk_rad>>>(g_fourier.ptr,N,siz_rad);
         GpuKernels::load_ps<<<grd_rad,blk_rad>>>(g_power.ptr,g_fourier.ptr,siz_rad);
     }
-
-    void estimate_mu_sigma(float&mu,float&sigma,float*p_data,int ix0,int ix1) {
-        float acc   = 0;
-        float mu_ws = 0;
-
-        for(int ix=ix0;ix<=ix1;ix++) {
-            mu_ws += p_data[ix]*ix;
-            acc   += p_data[ix];
-        }
-
-        /// Empty/degenerate projection (e.g. a blank frame in the stack):
-        /// keep the carried-in mu,sigma so the defocus sweep is not poisoned
-        /// with NaN (acc==0 -> 0/0), and the empty projection simply inherits
-        /// its neighbour's estimate.
-        if( fabsf(acc) < SUSAN_FLOAT_TOL )
-            return;
-
-        float l_mu  = mu_ws/acc;
-        float l_sig = 0;
-        for(int ix=ix0;ix<=ix1;ix++) {
-            l_sig += p_data[ix]*((ix-l_mu)*(ix-l_mu));
-        }
-
-        mu    = l_mu;
-        sigma = sqrtf(l_sig/acc);
-    }
-
-    void save_gpu_mrc(single*p_cpu,const single*p_gpu,const int m,const int n,const int k,const char*out_dir,const char*name,const int req_verb) {
-        cudaMemcpy((void*)p_cpu, (const void*)p_gpu, sizeof(float)*m*n*k, cudaMemcpyDeviceToHost);
-        if( log_level >= req_verb ) {
-            sprintf(filename,"%s/%s",out_dir,name);
-            Mrc::write(p_cpu,m,n,k,filename);
-        }
-    }
-
 
 };
 
@@ -410,88 +355,6 @@ protected:
             }
             return 0;
         }
-
-        int first_zero_fpix(float def,float phase) {
-            return ctf_zero_fpix(def,phase,1);
-        }
-
-        /// Highest frequency at which the fitted CTF still explains the data.
-        ///
-        /// Inside a window spanning at least one oscillation the radial average
-        /// is P = A*CTF^2 + background.  Removing a local linear trend from both
-        /// the data and the model leaves only the oscillation, so their
-        /// correlation says whether the rings are really there.  Walking
-        /// outwards from the first zero, the resolution limit is where the
-        /// correlation first falls below thres and stays there.
-        int estimate_max_fpix(const float*p_raw,float def,float phase,float thres) {
-
-            ctf_1D(def,phase);
-
-            int hw = M/12;
-            if( hw < 4 ) hw = 4;
-
-            for(int i=0;i<M;i++)
-                buf_corr[i] = 0.0f;
-
-            for(int i=hw;i<M-hw;i++) {
-
-                int   n  = 2*hw+1;
-                int   i0 = i-hw;
-                float sx=0,sy=0,sz=0,sxx=0,sxy=0,sxz=0;
-
-                for(int j=0;j<n;j++) {
-                    float t = float(j)/float(n-1) - 0.5f;
-                    float a = p_raw[i0+j];
-                    float b = buf_ctf[i0+j]*buf_ctf[i0+j];
-                    sx += t; sy += a; sz += b;
-                    sxx += t*t; sxy += t*a; sxz += t*b;
-                }
-
-                float den_t = sxx - sx*sx/n;
-                if( den_t < SUSAN_FLOAT_TOL ) continue;
-
-                float ma = sy/n, mb = sz/n;
-                float ka = (sxy - sx*sy/n)/den_t;
-                float kb = (sxz - sx*sz/n)/den_t;
-
-                float saa=0,sbb=0,sab=0;
-                for(int j=0;j<n;j++) {
-                    float t = float(j)/float(n-1) - 0.5f;
-                    float a = p_raw[i0+j]                 - (ma + ka*t);
-                    float b = buf_ctf[i0+j]*buf_ctf[i0+j] - (mb + kb*t);
-                    saa += a*a; sbb += b*b; sab += a*b;
-                }
-
-                if( saa < SUSAN_FLOAT_TOL || sbb < SUSAN_FLOAT_TOL ) continue;
-
-                buf_corr[i] = sab/sqrtf(saa*sbb);
-            }
-
-            /// Below the first zero CTF^2 is a single hump: too few oscillations
-            /// inside the window for the correlation to mean anything, so the
-            /// walk starts there.
-            int i_start = first_zero_fpix(def,phase);
-            if( i_start < hw ) i_start = hw;
-
-            int last_pass = 0;
-            int n_fail    = 0;
-
-            for(int i=i_start;i<M-hw;i++) {
-                if( buf_corr[i] > thres ) {
-                    last_pass = i;
-                    n_fail    = 0;
-                }
-                else {
-                    n_fail++;
-                    /// A single dip is noise; a run of them is the limit.
-                    if( n_fail >= SNR_MAX_RES_RUN )
-                        break;
-                }
-            }
-
-            return last_pass;
-        }
-
     };
 
 public:
@@ -528,12 +391,12 @@ public:
     double   astig_amp_px, astig_sigma, astig_theta;
     int      astig_n;
     bool    *c_failed;
-    int      verbosity;
     float    def_min_angs;
     float    res_max_angs;
     uint32   astig_type;
     float   *c_prj_wgt;
     bool    *c_wide;
+    double  *c_bc_sum;
     Defocus *c_estimate;
 
     float lambda_kv;
@@ -570,6 +433,7 @@ public:
         c_prj_wgt  = new float[int(K)];
         c_wide     = new bool[int(K)];
         c_estimate = new Defocus[int(K)];
+        c_bc_sum   = new double[7*(int(M)+1)];
         memset((void*)c_estimate,0,sizeof(Defocus)*int(K));
         for(int k=0;k<int(K);k++) {
             c_prj_wgt[k] = 1.0f;
@@ -593,6 +457,7 @@ public:
         delete [] c_prj_wgt;
         delete [] c_wide;
         delete [] c_estimate;
+        delete [] c_bc_sum;
     }
 
     void load_info(ArgsCTF::Info*info,Tomogram*p_tomo) {
@@ -610,10 +475,7 @@ public:
 
         def_max_angs = info->def_max;
 
-        def_ix_min = int( floorf( info->def_min/lin_fpix_to_defocus ) );
-        def_ix_max = int( ceilf ( info->def_max/lin_fpix_to_defocus ) );
-        if( def_ix_min < 1 ) def_ix_min = 1;
-        if( def_ix_max <= def_ix_min || def_ix_max > int(M)-1 ) def_ix_max = int(M)-1;
+        CtfLin::defocus_index_range(def_ix_min,def_ix_max,info->def_min,info->def_max,lin_fpix_to_defocus,int(M));
 
         CS = p_tomo->CS;
         AC = p_tomo->AC;
@@ -622,7 +484,6 @@ public:
         lambda_pi = lambda_kv*M_PI;
         lambda3_Cs_pi_2 = lambda_kv*lambda_kv*lambda_kv*(CS*1e7)*M_PI/2;
 
-        verbosity    = info->verbosity;
         def_min_angs = info->def_min;
         res_max_angs = info->res_max;
         astig_type   = info->astig_type;
@@ -630,63 +491,32 @@ public:
         dechirp_coef = Math::get_dechirp_coef(lambda_kv,CS,new_apix);
     }
 
-    void initial_estimation(const char*out_dir,float*input) {
-        GPU::GArrSingle  g_input;
-        GPU::GArrSingle  g_ps;
-
-        GpuFFT::FFT1D rfft;
-
-        float  *c_linear;
-
-        rfft.alloc(N,K);
-
-        g_ps.alloc(M*K);
-        g_input.alloc(M*N*K);
-
-        c_linear  = new float[int(N*K)];
-
-        /// LOAD AND REMOVE BACKGROUND
-        load_remove_bg_normalize(g_input,input);
-
-        /// RADIAL AVERAGE AND LINEARIZE THEN GET POWER SPECTRUM
+    /// Peaks of the PS of the linearized radial profiles (g_input: the background-removed, normalized input):
+    /// c_trk_idx tracked from the strongest tilt outwards, c_ini_idx each projection's own peak.
+    void initial_peaks(const char*out_dir,GPU::GArrSingle&g_input) {
+        const int m = int(M);
+        GPU::GArrSingle g_ps;
+        g_ps.alloc(m*int(K));
         radial_avg_and_power_spectrum(g_ps,g_input);
 
-        /// DOWNLOAD TO CPU AND FIND INITIAL PEAKS
-        cudaMemcpy( (void*)c_linear, (const void*)g_ps.ptr, sizeof(float)*M*K, cudaMemcpyDeviceToHost);
+        std::vector<float> c_linear(m*int(K));
+        cudaMemcpy( (void*)c_linear.data(), (const void*)g_ps.ptr, sizeof(float)*m*int(K), cudaMemcpyDeviceToHost);
         if( log_level > 1 ) {
             sprintf(filename,"%s/ps_lin_norm.mrc",out_dir);
-            Mrc::write(c_linear,M,K,1,filename,new_apix);
+            Mrc::write(c_linear.data(),m,int(K),1,filename,new_apix);
         }
-        track_peaks_in_linear_ps(c_linear);
-        memcpy(c_trk_idx,c_ini_idx,sizeof(float)*int(K));
-        free_peaks_in_linear_ps(c_linear);
-
-        delete [] c_linear;
+        track_peaks_in_linear_ps(c_trk_idx,c_linear.data());
+        for(int k=0;k<K;k++)
+            c_ini_idx[k] = CtfLin::peak_centroid(c_linear.data()+k*m,def_ix_min,def_ix_max,m);
     }
 
-    /// Per tilt: each projection's own peak in the defocus range, as the weighted centroid over +-4 bins.
-    void free_peaks_in_linear_ps(float*c_linear) {
-        for(int k=0;k<K;k++) {
-            float*p = c_linear+(k*int(M));
-            int m_max = def_ix_min;
-            for(int m=def_ix_min;m<=def_ix_max;m++)
-                if( p[m] > p[m_max] ) m_max = m;
-            float mu = m_max, sg = 0;
-            estimate_mu_sigma_1D(mu,sg,p,int(fmax(m_max-4,0)),int(fmin(m_max+4,M-1)));
-            c_ini_idx[k] = mu;
-        }
-    }
-
-    void process(const char*out_dir,float*input,Tomogram*p_tomo,int k0,bool is_overfocus) {
+    void process(const char*out_dir,float*input,Tomogram*p_tomo,bool is_overfocus) {
 
         GPU::GArrSingle  g_input;
         GPU::GArrSingle  g_linear;
         GPU::GArrSingle2 g_polar_as;
         GPU::GArrSingle2 g_analytical;
         GPU::GArrSingle  g_ps;
-
-        GpuFFT::FFT1D  rfft;
-        rfft.alloc(N,R*K);
 
         g_input.alloc(M*N*K);
         g_linear.alloc(N*N*K);
@@ -699,6 +529,9 @@ public:
         /// LOAD AND REMOVE BACKGROUND
         load_remove_bg_normalize(g_input,input);
         save_gpu_mrc(c_buffer,g_input.ptr,M,N,K,out_dir,"ctf_normalized.mrc",1);
+
+        /// INITIAL PEAKS (ELLIPSE START, SWEEP STARTS)
+        initial_peaks(out_dir,g_input);
 
         /// LINEARIZE IN 2D
         fully_linearize(g_linear,g_input);
@@ -1016,102 +849,50 @@ protected:
         }
     }
 
+    /// The downloads are skipped when the file is not written (c_buffer is scratch).
     void save_gpu_mrc(single*p_cpu,const single*p_gpu,const int m,const int n,const int k,const char*out_dir,const char*name,const int req_verb) {
+        if( log_level < req_verb ) return;
         cudaMemcpy((void*)p_cpu, (const void*)p_gpu, sizeof(float)*m*n*k, cudaMemcpyDeviceToHost);
         save_cpu_mrc(p_cpu,m,n,k,out_dir,name,req_verb);
     }
 
     void save_gpu_mrc(single*p_cpu,const float2*p_gpu,const int m,const int n,const int k,const char*out_dir,const char*name,const int req_verb,bool save_real=true) {
+        if( log_level < req_verb ) return;
         cudaMemcpy((void*)p_cpu, (const void*)p_gpu, sizeof(float2)*m*n*k, cudaMemcpyDeviceToHost);
-        if(save_real)
-            for(int i=0;i<(m*n*k);i++)
-                p_cpu[i] = p_cpu[2*i];
-        else
-            for(int i=0;i<(m*n*k);i++)
-                p_cpu[i] = p_cpu[(2*i)+1];
+        const int off = save_real ? 0 : 1;
+        for(int i=0;i<(m*n*k);i++)
+            p_cpu[i] = p_cpu[2*i+off];
         save_cpu_mrc(p_cpu,m,n,k,out_dir,name,req_verb);
     }
 
-    void estimate_mu_sigma_1D(float&mu,float&sigma,float*p_data,int ix0,int ix1) {
-        float acc   = 0;
-        float mu_ws = 0;
-
-        for(int ix=ix0;ix<=ix1;ix++) {
-            mu_ws += p_data[ix]*ix;
-            acc   += p_data[ix];
-        }
-
-        /// Empty/degenerate projection (e.g. a blank frame in the stack):
-        /// keep the carried-in mu,sigma so the peak tracking is not poisoned
-        /// with NaN (acc==0 -> 0/0), and the empty projection simply inherits
-        /// its neighbour's estimate.
-        if( fabsf(acc) < SUSAN_FLOAT_TOL )
-            return;
-
-        float l_mu  = mu_ws/acc;
-        float l_sig = 0;
-        for(int ix=ix0;ix<=ix1;ix++) {
-            l_sig += p_data[ix]*((ix-l_mu)*(ix-l_mu));
-        }
-
-        mu    = l_mu;
-        sigma = sqrtf(l_sig/acc);
-    }
-
-    void track_peaks_in_linear_ps(float*c_linear) {
-        float max_val=0;
-        float *p_avg = new float[int(M)];
-        float u0, s0;
-        int ix0,ix1;
-        int k0;
-
-        /// AVERAGE ALL PROJECTIONS
-        for(int m=0;m<M;m++)
-            p_avg[m] = 0;
-
+    /// Peak of each projection tracked from the strongest tilt outwards: the window starts at the peak of the
+    /// tilt average (+-3 sigma, widened to include the last tracked position) and follows the centroid.
+    void track_peaks_in_linear_ps(float*out,const float*c_linear) {
+        const int m = int(M);
+        std::vector<float> avg(m,0.0f);
+        float max_val = 0;
+        int k0 = 0;
         for(int k=0;k<K;k++)
-            for(int m=def_ix_min;m<=def_ix_max;m++) {
-                if( c_linear[m+k*int(M)] > max_val ) {
-                    max_val = c_linear[m+k*int(M)];
+            for(int i=def_ix_min;i<=def_ix_max;i++) {
+                if( c_linear[i+k*m] > max_val ) {
+                    max_val = c_linear[i+k*m];
                     k0 = k;
                 }
-                p_avg[m] += c_linear[m+k*int(M)];
+                avg[i] += c_linear[i+k*m];
             }
+        float s0 = 0;
+        float u0 = CtfLin::peak_centroid(avg.data(),def_ix_min,def_ix_max,m,&s0);
 
-        max_val = 0;
-        for(int m=def_ix_min;m<=def_ix_max;m++) {
-            if( p_avg[m] > max_val ) {
-                max_val = p_avg[m];
-                u0 = m;
+        for(int dir=1;dir>=-1;dir-=2) {
+            float u = u0, s = s0;
+            for(int k=(dir>0)?k0:k0-1; k>=0 && k<K; k+=dir) {
+                int P = int(ceilf(3*s));
+                int ix0 = std::max(int(fminf(u0,u))-P,0);
+                int ix1 = std::min(int(fmaxf(u0,u))+P,m-1);
+                CtfLin::estimate_mu_sigma(u,s,c_linear+k*m,ix0,ix1);
+                out[k] = u;
             }
         }
-
-        /// GET INITIAL U0 AND S0
-        estimate_mu_sigma_1D(u0,s0,p_avg,fmax(int(u0)-4,0),fmin(int(u0)+4,M-1));
-
-        /// GO FROM CENTRAL TO THE END
-        float u = u0;
-        float s = s0;
-        for(int k=k0;k<K;k++) {
-            int P = int(ceilf(3*s));
-            ix0 = int(fmax(fmin(u0,u)-P,0));
-            ix1 = int(fmin(fmax(u0,u)+P,M-1));
-            estimate_mu_sigma_1D(u,s,c_linear+(k*int(M)),ix0,ix1);
-            c_ini_idx[k] = u;
-        }
-
-        /// GO FROM CENTRAL TO THE BEGINNING
-        u = u0;
-        s = s0;
-        for(int k=k0-1;k>=0;k--) {
-            int P = int(ceilf(3*s));
-            ix0 = int(fmax(fmin(u0,u)-P,0));
-            ix1 = int(fmin(fmax(u0,u)+P,M-1));
-            estimate_mu_sigma_1D(u,s,c_linear+(k*int(M)),ix0,ix1);
-            c_ini_idx[k] = u;
-        }
-
-        delete [] p_avg;
     }
 
     void radial_avg_and_power_spectrum(GPU::GArrSingle&g_ps,GPU::GArrSingle&g_input) {
@@ -1233,40 +1014,64 @@ protected:
         GpuKernels::zero_avg_one_std<<<grd,blk>>>(rslt.ptr,g_bufferA.ptr,g_bufferB.ptr,siz);
     }
 
-    /// Local correlations (estimate_max_fpix's windows of 2hw+1, linear trend removed from data and model) of a
-    /// radial profile with CTF^2(def,phase), window centres i0..i1 (inclusive); returns their mean.
+    /// Mean over i in [i0,i1] of the correlation of raw and CTF^2(def,phase) in the window i +- hw, both detrended by
+    /// a line (c_out[i]: the correlations). CTF^2 = sin^2(gamma + atan2(AC,CA)) = (1 - cos(2 gamma + 2 atan2(AC,CA)))/2
+    /// is evaluated once per sample and the window sums come from prefix sums (c_bc_sum, 7 x (M+1)).
     double band_corr(CtfRefiner&ref,const float*raw,double def,double phase,int i0,int i1,double*c_out=0) {
         int hw = int(M)/12; if( hw < 4 ) hw = 4;
         int n = 2*hw+1;
         if( i0 < hw ) i0 = hw;
         if( i1 > int(M)-hw-1 ) i1 = int(M)-hw-1;
+        if( i1 < i0 ) return -2.0;
         double tt = 0;
         for(int j=0;j<n;j++) { double t = double(j)/(n-1)-0.5; tt += t*t; }
         double df = 1.0/(double(N)*apix);
-        double acc = 0; int cnt = 0;
-        std::vector<double> xw(n), yw(n);
+        double dn = 1.0/(n-1);
+        const int L = int(M)+1;
+        double*P = c_bc_sum;
+        int m0 = i0-hw, m1 = i1+hw;
+        const double ph2 = 2*(phase + atan2((double)ref.AC,(double)ref.CA));
+        double a0=0, a1=0, a2=0, a3=0, a4=0, a5=0, a6=0;
+        for(int q=0;q<7;q++) P[q*L+m0] = 0;
+        for(int m=m0;m<=m1;m++) {
+            double s = m*df, s2 = s*s;
+            double g2 = 2*((double)ref.lambda_pi*def*s2 - (double)ref.lambda3_Cs_pi_2*s2*s2);
+            double x = 0.5 - 0.5*cos(g2 + ph2), y = raw[m];
+            a0 += x; a1 += y; a2 += x*x; a3 += y*y; a4 += x*y; a5 += m*x; a6 += m*y;
+            P[m+1] = a0; P[L+m+1] = a1; P[2*L+m+1] = a2; P[3*L+m+1] = a3; P[4*L+m+1] = a4; P[5*L+m+1] = a5; P[6*L+m+1] = a6;
+        }
+        double acc = 0;
         for(int i=i0;i<=i1;i++) {
-            double my=0, mx=0, ty=0, tx=0;
-            for(int j=0;j<n;j++) {
-                double t = double(j)/(n-1)-0.5;
-                double s = (i-hw+j)*df, s2 = s*s;
-                double g = (double)ref.lambda_pi*def*s2 - (double)ref.lambda3_Cs_pi_2*s2*s2 + phase;
-                double c = -((double)ref.CA*sin(g)+(double)ref.AC*cos(g));
-                xw[j] = c*c; yw[j] = raw[i-hw+j];
-                mx += xw[j]; my += yw[j]; tx += t*xw[j]; ty += t*yw[j];
-            }
-            mx /= n; my /= n; tx /= tt; ty /= tt;
-            double sxy=0, sxx=0, syy=0;
-            for(int j=0;j<n;j++) {
-                double t = double(j)/(n-1)-0.5;
-                double rx = xw[j]-mx-tx*t, ry = yw[j]-my-ty*t;
-                sxy += rx*ry; sxx += rx*rx; syy += ry*ry;
-            }
+            int l = i-hw, r = i+hw+1;
+            double S[7];
+            for(int q=0;q<7;q++) S[q] = P[q*L+r]-P[q*L+l];
+            double mx = S[0]/n, my = S[1]/n;
+            double tx = (S[5]-i*S[0])*dn/tt, ty = (S[6]-i*S[1])*dn/tt;
+            double sxx = S[2]-n*mx*mx-tt*tx*tx;
+            double syy = S[3]-n*my*my-tt*ty*ty;
+            double sxy = S[4]-n*mx*my-tt*tx*ty;
             double c = (sxx > 0 && syy > 0) ? sxy/sqrt(sxx*syy) : 0;
             if( c_out ) c_out[i] = c;
-            acc += c; cnt++;
+            acc += c;
         }
-        return (cnt > 0) ? acc/cnt : -2.0;
+        return acc/(i1-i0+1);
+    }
+
+    /// Highest frequency at which the fitted CTF still explains the profile: walking out from the first zero, the
+    /// last window whose band_corr correlation is above res_thres before SNR_MAX_RES_RUN windows below it.
+    /// ref.buf_ctf and ref.buf_corr keep the CTF and the correlations for the report.
+    int max_fpix(CtfRefiner&ref,const float*raw,float def,float phase,double*cbuf) {
+        int hw = int(M)/12; if( hw < 4 ) hw = 4;
+        ref.ctf_1D(def,phase);
+        std::fill(cbuf,cbuf+int(M),0.0);
+        band_corr(ref,raw,def,phase,hw,int(M)-hw-1,cbuf);
+        for(int i=0;i<int(M);i++) ref.buf_corr[i] = float(cbuf[i]);
+        int last_pass = 0, n_fail = 0;
+        for(int i=std::max(ref.ctf_zero_fpix(def,phase,1),hw);i<int(M)-hw;i++) {
+            if( cbuf[i] > res_thres ) { last_pass = i; n_fail = 0; }
+            else if( ++n_fail >= SNR_MAX_RES_RUN ) break;
+        }
+        return last_pass;
     }
 
     /// Mean defocus (and phase shift) per projection, low to high frequency: the local ring correlation averaged over
@@ -1407,6 +1212,7 @@ protected:
             }
         }
 
+        std::vector<float> p_tmp((size_t)M);
         for(int k=0;k<int(K);k++) {
             const float*raw = c_raw + k*int(N);
             float ini = (c_estimate[k].U+c_estimate[k].V)/2;
@@ -1419,19 +1225,18 @@ protected:
             c_estimate[k].score   = float(f_sc[k]);
             c_estimate[k].Bfactor = 0.0f;
             c_estimate[k].ExpFilt = 0.0f;
-            int max_fpix = ref.estimate_max_fpix(raw,float(sgn*d),c_estimate[k].ph_shft,res_thres);
+            int max_fpix = this->max_fpix(ref,raw,float(sgn*d),c_estimate[k].ph_shft,cbuf.data());
             c_estimate[k].max_res = (max_fpix>0) ? N*apix/max_fpix : 0.0f;
             if( log_level > 0 ) {
-                float p_tmp[int(M)];
                 sprintf(filename,"%s/ctf_radial_fit/projection_%02d.svg",out_dir,k);
                 SvgCtf svg_ctf(filename,apix);
                 svg_ctf.create_grid(0.0f,float(max_fpix),int(N));
                 for(int i=0;i<int(M);i++) p_tmp[i] = ref.buf_corr[i];
-                svg_ctf.add_est(p_tmp,int(M),true);
+                svg_ctf.add_est(p_tmp.data(),int(M),true);
                 for(int i=0;i<int(M);i++) p_tmp[i] = ref.buf_ctf[i]*ref.buf_ctf[i];
-                svg_ctf.add_fit(p_tmp,int(M));
+                svg_ctf.add_fit(p_tmp.data(),int(M));
                 for(int i=0;i<int(M);i++) p_tmp[i] = fminf( fmaxf(raw[i]+0.5,0),1.0f);
-                svg_ctf.add_avg(p_tmp,int(M));
+                svg_ctf.add_avg(p_tmp.data(),int(M));
                 svg_ctf.add_corr(ref.buf_corr,int(M),res_thres);
                 svg_ctf.create_legend();
                 svg_ctf.create_title(k,float(sgn*d));
@@ -1568,14 +1373,6 @@ protected:
 
     }
 
-    void init_estimate(int scale) {
-        for(int k=0;k<K;k++){
-            c_estimate[k].U = scale*c_ini_idx[k];
-            c_estimate[k].V = scale*c_ini_idx[k];
-            c_estimate[k].angle = 0.0;
-        }
-    }
-
     /// Ring radius of the current estimate in direction ix: m + (U-V)/2 cos 2(theta - angle) (fit_harmonic_series).
     float ring_radius(int ix,int k) {
         float a = (ang_step*ix) - c_estimate[k].angle;
@@ -1636,21 +1433,24 @@ protected:
     /// (weights 1/variance, projections more than 3 sigma away dropped), set to 0 below ASTIG_SIGMA standard
     /// errors. ELLIPSE_FIT_ITERS passes, the sampling re-centred on the last curve. Writes U, V (PS px) and the angle
     /// of the largest radius (PS frame) into c_estimate.
-    void fit_harmonic_series(float*p_data,float*r_arr) {
+    void fit_harmonic_series(float*p_data,int scale) {
         int n = (int)N;
-        int nr = 2*int(R);
+        int nr = 2*int(R); /// R directions over [0,pi), 2R over [0,2pi)
+        std::vector<float>  r_arr((size_t)nr);
+        std::vector<double> c2a((size_t)nr), s2a((size_t)nr);
         Eigen::Matrix3d XtX = Eigen::Matrix3d::Zero();
         for(int ix=0;ix<nr;ix++) {
             double a = (double)ang_step*ix;
-            Eigen::Vector3d x(1.0,cos(2*a),sin(2*a));
+            c2a[ix] = cos(2*a); s2a[ix] = sin(2*a);
+            Eigen::Vector3d x(1.0,c2a[ix],s2a[ix]);
             XtX += x*x.transpose();
         }
         Eigen::Matrix3d XtX_inv = XtX.inverse();
-        double*coef = new double[3*int(K)];
-        double*var  = new double[int(K)];
+        std::vector<double> coef((size_t)(3*K)), var((size_t)K);
+        std::vector<char> use((size_t)K);
         double sa = 0, sb = 0;
         for(int k=0;k<K;k++) {
-            c_estimate[k].U = c_estimate[k].V = 2*c_ini_idx[k];
+            c_estimate[k].U = c_estimate[k].V = scale*c_ini_idx[k];
             c_estimate[k].angle = 0;
         }
         for(int it=0;it<ELLIPSE_FIT_ITERS;it++) {
@@ -1659,21 +1459,13 @@ protected:
                 Eigen::Vector3d Xty = Eigen::Vector3d::Zero();
                 for(int ix=0;ix<nr;ix++) {
                     r_arr[ix] = sample_peak(ix,k,p_frame);
-                    double a = (double)ang_step*ix;
-                    Xty += Eigen::Vector3d(1.0,cos(2*a),sin(2*a))*r_arr[ix];
+                    Xty += Eigen::Vector3d(1.0,c2a[ix],s2a[ix])*r_arr[ix];
                 }
                 Eigen::Vector3d c = XtX_inv*Xty;
-                double rss = 0;
-                for(int ix=0;ix<nr;ix++) {
-                    double a = (double)ang_step*ix;
-                    double e = r_arr[ix] - (c(0)+c(1)*cos(2*a)+c(2)*sin(2*a));
-                    rss += e*e;
-                }
                 /// neighbouring directions read overlapping pixels: AR(1) correction of the residual variance
                 double r0 = 0, r1 = 0, e_prev = 0, e_first = 0;
                 for(int ix=0;ix<nr;ix++) {
-                    double a = (double)ang_step*ix;
-                    double e = r_arr[ix] - (c(0)+c(1)*cos(2*a)+c(2)*sin(2*a));
+                    double e = r_arr[ix] - (c(0)+c(1)*c2a[ix]+c(2)*s2a[ix]);
                     r0 += e*e;
                     if( ix > 0 ) r1 += e*e_prev; else e_first = e;
                     e_prev = e;
@@ -1681,7 +1473,7 @@ protected:
                 r1 += e_prev*e_first;
                 double rho = (r0 > 0) ? fmin(fmax(r1/r0,0.0),0.95) : 0.0;
                 coef[3*k] = c(0); coef[3*k+1] = c(1); coef[3*k+2] = c(2);
-                var[k] = rss/fmax(nr-3,1)*0.5*(XtX_inv(1,1)+XtX_inv(2,2))*(1+rho)/(1-rho);
+                var[k] = r0/fmax(nr-3,1)*0.5*(XtX_inv(1,1)+XtX_inv(2,2))*(1+rho)/(1-rho);
             }
             if( astig_type != ASTIG_SERIES ) {
                 /// 0 none, 3 per projection, 1 magnitude: one U-V per series (sum (|z|^2 - 2var)/var / sum 1/var,
@@ -1713,7 +1505,6 @@ protected:
                 continue;
             }
             /// series astigmatism
-            bool*use = new bool[int(K)];
             for(int k=0;k<K;k++) use[k] = (var[k] > 0) && std::isfinite(var[k]) && (coef[3*k] > 0);
             double sw = 0;
             for(int rep=0;rep<3;rep++) {
@@ -1733,7 +1524,6 @@ protected:
             astig_n = 0;
             for(int k=0;k<K;k++) if( use[k] ) astig_n++;
             if( astig_sigma < ASTIG_SIGMA ) { sa = 0; sb = 0; }
-            delete [] use;
             double am = sqrt(sa*sa+sb*sb), th = 0.5*atan2(sb,sa);
             for(int k=0;k<K;k++) {
                 c_estimate[k].U = coef[3*k] + am;
@@ -1741,18 +1531,12 @@ protected:
                 c_estimate[k].angle = th;
             }
         }
-        delete [] coef;
-        delete [] var;
     }
 
     void fit_ellipsoid(float*p_data,const char*out_dir,bool is_overfocus,int scale=2) {
 
-        init_estimate(scale); /// set angles to 0 and U=V=intial_estimate.
-
-        float *r_arr = new float[2*int(R)]; /// R is from 0 to pi, 2*R is from 0 to 2pi.
-
         int n = (int)N;
-        fit_harmonic_series(p_data,r_arr);
+        fit_harmonic_series(p_data,scale);
 
         if( log_level > 0 ) {
             sprintf(filename,"%s/ctf_ellipse_fit",out_dir);
@@ -1784,7 +1568,6 @@ protected:
             c_estimate[k].angle = 90.0f - fmodf(fmodf(90.0f - a,180.0f) + 180.0f,180.0f);
         }
 
-        delete [] r_arr;
     }
 
     void save_fitting(const char*out_dir,float*c_buffer,GPU::GArrSingle&hermitian_input) {

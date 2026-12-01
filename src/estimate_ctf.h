@@ -147,7 +147,6 @@ public:
     Tomogram        *p_tomo;
     int             gpu_ix;
     int             max_K;
-    int             k0;
     float           *base_defocus;
 
     GPU::GHostSingle c_rslt;
@@ -170,7 +169,6 @@ public:
         int threads_per_gpu = (info->n_threads) / (info->n_gpu);
         gpu_ix     = info->p_gpu[ id / threads_per_gpu ];
         max_K      = in_max_K;
-        k0         = 0;
         base_defocus = new float [max_K];
         for(int k=0;k<max_K;k++) {
             base_defocus[k] = 1.0f;
@@ -365,14 +363,10 @@ protected:
             Mrc::write(workers[0].c_rslt.ptr,(p_info->box_size/2)+1,p_info->box_size,tomo.num_proj,filename);
         }
         sprintf(filename,"%s/Tomo%05d",p_info->out_dir,tomo.tomo_id);
-        int k0;
-        float tomo_def = initial_estimation(workers[0].base_defocus,k0,filename,workers[0].c_rslt.ptr,tomo);
+        float tomo_def = initial_estimation(workers[0].base_defocus,filename,workers[0].c_rslt.ptr,tomo);
         if( show )
             printf(" Initial tomogram Defocus: %8.1f Å\n",tomo_def);
 
-        for(int i=0;i<p_info->n_threads;i++) {
-            workers[i].k0 = k0;
-        }
         for(int i=1;i<p_info->n_threads;i++) {
             for(int k=0;k<tomo.num_proj;k++)
                 workers[i].base_defocus[k] = workers[0].base_defocus[k];
@@ -402,7 +396,7 @@ protected:
         sprintf(filename,"%s/Tomo%05d",p_info->out_dir,tomo.tomo_id);
         float du, dv, spread, ph, ph_sd;
         int n_refit;
-        post_process(filename,workers[0].c_rslt.ptr,tomo,k0,du,dv,spread,ph,ph_sd,n_refit);
+        post_process(filename,workers[0].c_rslt.ptr,tomo,du,dv,spread,ph,ph_sd,n_refit);
         if( show ) {
             printf(" Du: %.0f Å Dv: %.0f Å, tilt spread +-%.0f Å",du,dv,spread);
             if( p_info->est_phase_shift )
@@ -447,7 +441,7 @@ protected:
             workers[i].work_progress = 0;
     }
 
-    float initial_estimation(single*p_def_rslt,int&k0,const char*out_dir,single*p_data,Tomogram&tomo) {
+    float initial_estimation(single*p_def_rslt,const char*out_dir,single*p_data,Tomogram&tomo) {
         float def_sign = (p_info->is_overfocus) ? -1.0f : 1.0f;
 
         CtfLinearizer1D ctf_lin(p_info->p_gpu[0],p_info->box_size,tomo.num_proj,p_info->res_max/2);
@@ -455,16 +449,14 @@ protected:
         float defocus = def_sign*ctf_lin.get_rough_estimate(out_dir,p_data);
         for(int k=0;k<tomo.num_proj;k++)
             p_def_rslt[k] = def_sign*ctf_lin.c_defocus[k];
-        k0 = ctf_lin.k0;
         return defocus;
     }
 
-    void post_process(const char*out_dir,single*p_data,Tomogram&tomo,int k0,float&du,float&dv,float&spread,float&ph,float&ph_sd,int&n_refit) {
+    void post_process(const char*out_dir,single*p_data,Tomogram&tomo,float&du,float&dv,float&spread,float&ph,float&ph_sd,int&n_refit) {
         CtfLinearizer ctf_lin(p_info->p_gpu[0],p_info->box_size,tomo.num_proj,p_info->res_max/2);
         ctf_lin.load_info(p_info,&tomo);
         ctf_lin.set_rough_defocus(workers[0].base_defocus);
-        ctf_lin.initial_estimation(out_dir,p_data);
-        ctf_lin.process(out_dir,p_data,&tomo,k0,p_info->is_overfocus);
+        ctf_lin.process(out_dir,p_data,&tomo,p_info->is_overfocus);
         ctf_lin.summary(du,dv,spread);
         ph      = ctf_lin.ph_series;
         ph_sd   = ctf_lin.ph_sigma;
