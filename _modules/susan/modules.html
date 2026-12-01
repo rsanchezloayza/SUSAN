@@ -363,6 +363,11 @@
     <span class="n">gpu_str</span> <span class="o">=</span> <span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span> <span class="nb">str</span><span class="p">(</span><span class="n">num</span><span class="p">)</span> <span class="k">for</span> <span class="n">num</span> <span class="ow">in</span>  <span class="n">list_gpus_ids</span> <span class="p">)</span>
     <span class="k">return</span> <span class="n">gpu_str</span>
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_n_threads</span><span class="p">(</span><span class="n">list_gpus_ids</span><span class="p">,</span> <span class="n">workers_per_gpu</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">workers_per_gpu</span><span class="p">)</span> <span class="o">!=</span> <span class="n">workers_per_gpu</span> <span class="ow">or</span> <span class="n">workers_per_gpu</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'workers_per_gpu: an integer &gt;= 1'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">workers_per_gpu</span><span class="p">)</span><span class="o">*</span><span class="nb">len</span><span class="p">(</span><span class="n">list_gpus_ids</span><span class="p">)</span>
+
 <span class="c1">###############################################################################</span>
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_BandpassFpix</span><span class="p">:</span>
@@ -391,6 +396,11 @@
 <span class="sd">    ----------</span>
 <span class="sd">    list_gpus_ids : list of int</span>
 <span class="sd">        GPU device IDs to use.  Default: ``[0]``.</span>
+<span class="sd">    workers_per_gpu : int</span>
+<span class="sd">        Workers per GPU.  Each worker is a CPU thread that crops the particles</span>
+<span class="sd">        and a GPU thread that processes them, so more workers help when the</span>
+<span class="sd">        cropping is the bottleneck, at the cost of GPU memory per worker.</span>
+<span class="sd">        Default: ``1``.</span>
 <span class="sd">    bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`</span>
 <span class="sd">        Bandpass in Fourier pixels of the box, applied to both particle and reference.  See</span>
 <span class="sd">        :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A</span>
@@ -592,6 +602,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span>   <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span>     <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">bandpass</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dimensionality</span>    <span class="o">=</span> <span class="mi">3</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">extra_padding</span>     <span class="o">=</span> <span class="mi">0</span>
@@ -799,7 +810,7 @@
             <span class="n">_warn_multiclass</span><span class="p">(</span><span class="n">refs_file</span><span class="p">,</span><span class="s1">'The 2D alignment'</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">=</span> <span class="p">(</span><span class="n">box_size</span><span class="o">/</span><span class="mi">2</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span>
-        <span class="n">n_threads</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
+        <span class="n">n_threads</span> <span class="o">=</span> <span class="n">_get_n_threads</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span><span class="p">)</span>
         <span class="n">gpu_str</span>   <span class="o">=</span> <span class="n">_get_gpu_str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span>        <span class="s1">' -tomos_file '</span>      <span class="o">+</span> <span class="n">tomos_file</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -ptcls_in '</span>        <span class="o">+</span> <span class="n">ptcls_in</span>
@@ -921,6 +932,11 @@
 <span class="sd">    ----------</span>
 <span class="sd">    list_gpus_ids : list of int</span>
 <span class="sd">        GPU device IDs to use.  Default: ``[0]``.</span>
+<span class="sd">    workers_per_gpu : int</span>
+<span class="sd">        Workers per GPU.  Each worker is a CPU thread that crops the particles</span>
+<span class="sd">        and a GPU thread that processes them, so more workers help when the</span>
+<span class="sd">        cropping is the bottleneck, at the cost of GPU memory per worker.</span>
+<span class="sd">        Default: ``1``.</span>
 <span class="sd">    bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`</span>
 <span class="sd">        Bandpass in Fourier pixels of the box, applied during back-projection.  See</span>
 <span class="sd">        :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A</span>
@@ -1027,6 +1043,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span>   <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span>     <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">bandpass</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">extra_padding</span>     <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">rec_halfsets</span>      <span class="o">=</span> <span class="kc">False</span>
@@ -1090,7 +1107,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_validate</span><span class="p">()</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">=</span> <span class="p">(</span><span class="n">box_size</span><span class="o">/</span><span class="mi">2</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span>
-        <span class="n">n_threads</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
+        <span class="n">n_threads</span> <span class="o">=</span> <span class="n">_get_n_threads</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span><span class="p">)</span>
         <span class="n">gpu_str</span>   <span class="o">=</span> <span class="n">_get_gpu_str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span>        <span class="s1">' -tomos_file '</span>      <span class="o">+</span> <span class="n">tomos_file</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -out_prefix '</span>      <span class="o">+</span> <span class="n">out_pfx</span>
@@ -1199,6 +1216,11 @@
 <span class="sd">    ----------</span>
 <span class="sd">    list_gpus_ids : list of int</span>
 <span class="sd">        GPU device IDs to use.  Default: ``[0]``.</span>
+<span class="sd">    workers_per_gpu : int</span>
+<span class="sd">        Workers per GPU.  Each worker is a CPU thread that crops the particles</span>
+<span class="sd">        and a GPU thread that processes them, so more workers help when the</span>
+<span class="sd">        cropping is the bottleneck, at the cost of GPU memory per worker.</span>
+<span class="sd">        Default: ``1``.</span>
 <span class="sd">    rec_mode : str</span>
 <span class="sd">        ``'dfr'``: direct Fourier reconstruction (with the sampling-function</span>
 <span class="sd">        inversion); accurate near the box centre.  ``'wbp'``: the filtered</span>
@@ -1293,6 +1315,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span>   <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span>          <span class="o">=</span> <span class="s1">'dfr'</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span>        <span class="o">=</span> <span class="s1">'crowther'</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">halo</span>              <span class="o">=</span> <span class="mi">0</span>
@@ -1406,7 +1429,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_validate</span><span class="p">()</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">=</span> <span class="n">box_size</span><span class="o">/</span><span class="mi">2</span><span class="o">-</span><span class="mi">1</span>
-        <span class="n">n_threads</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
+        <span class="n">n_threads</span> <span class="o">=</span> <span class="n">_get_n_threads</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span><span class="p">)</span>
         <span class="n">gpu_str</span>   <span class="o">=</span> <span class="n">_get_gpu_str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span>        <span class="s1">' -tomos_file '</span>      <span class="o">+</span> <span class="n">tomos_file</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -out_dir '</span>         <span class="o">+</span> <span class="n">out_dir</span>
@@ -1578,6 +1601,11 @@
 <span class="sd">    ----------</span>
 <span class="sd">    list_gpus_ids : list of int</span>
 <span class="sd">        GPU device IDs to use.  Default: ``[0]``.</span>
+<span class="sd">    workers_per_gpu : int</span>
+<span class="sd">        Workers per GPU.  Each worker is a CPU thread that crops the particles</span>
+<span class="sd">        and a GPU thread that processes them, so more workers help when the</span>
+<span class="sd">        cropping is the bottleneck, at the cost of GPU memory per worker.</span>
+<span class="sd">        Default: ``2``.</span>
 <span class="sd">    resolution_max : float</span>
 <span class="sd">        Highest resolution, in Ångströms, included in the CTF fit.  It sets the</span>
 <span class="sd">        target sampling of the linearization (``new_apix = resolution_max/2``)</span>
@@ -1654,6 +1682,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span>   <span class="o">=</span> <span class="mi">2</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">resolution_max</span>    <span class="o">=</span> <span class="mi">7</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">defocus_angstroms</span> <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">range_params</span><span class="p">(</span><span class="mi">10000</span><span class="p">,</span><span class="mi">65000</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">resolution_thres</span>  <span class="o">=</span> <span class="mf">0.75</span>
@@ -1703,7 +1732,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_validate</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">out_dir</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'/'</span><span class="p">:</span>
             <span class="n">out_dir</span> <span class="o">=</span> <span class="n">out_dir</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
-        <span class="n">n_threads</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
+        <span class="n">n_threads</span> <span class="o">=</span> <span class="n">_get_n_threads</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span><span class="p">)</span>
         <span class="n">gpu_str</span>   <span class="o">=</span> <span class="n">_get_gpu_str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span>        <span class="s1">' -tomos_in '</span>        <span class="o">+</span> <span class="n">tomos_file</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -data_out '</span>        <span class="o">+</span> <span class="n">out_dir</span>
@@ -1796,6 +1825,11 @@
 <span class="sd">    ----------</span>
 <span class="sd">    list_gpus_ids : list of int</span>
 <span class="sd">        GPU device IDs to use.  Default: ``[0]``.</span>
+<span class="sd">    workers_per_gpu : int</span>
+<span class="sd">        Workers per GPU.  Each worker is a CPU thread that crops the particles</span>
+<span class="sd">        and a GPU thread that processes them, so more workers help when the</span>
+<span class="sd">        cropping is the bottleneck, at the cost of GPU memory per worker.</span>
+<span class="sd">        Default: ``1``.</span>
 <span class="sd">    bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`</span>
 <span class="sd">        Bandpass in Fourier pixels of the box, applied during refinement.  See</span>
 <span class="sd">        :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A</span>
@@ -1919,6 +1953,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>      <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span>    <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span>      <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">bandpass</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">extra_padding</span>      <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">padding_type</span>       <span class="o">=</span> <span class="s1">'noise'</span>
@@ -2037,7 +2072,7 @@
         <span class="n">_warn_multiclass</span><span class="p">(</span><span class="n">refs_file</span><span class="p">,</span><span class="s1">'The CTF refinement'</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span><span class="o">.</span><span class="n">lowpass</span> <span class="o">=</span> <span class="p">(</span><span class="n">box_size</span><span class="o">/</span><span class="mi">2</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span>
-        <span class="n">n_threads</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
+        <span class="n">n_threads</span> <span class="o">=</span> <span class="n">_get_n_threads</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">,</span><span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span><span class="p">)</span>
         <span class="n">gpu_str</span>   <span class="o">=</span> <span class="n">_get_gpu_str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span>        <span class="s1">' -tomos_file '</span>      <span class="o">+</span> <span class="n">tomos_file</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -ptcls_in '</span>        <span class="o">+</span> <span class="n">ptcls_in</span>

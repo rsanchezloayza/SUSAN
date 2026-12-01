@@ -329,6 +329,20 @@ call <a class="reference internal" href="#susan.modules.Averager.reconstruct" ti
 </dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.Averager.workers_per_gpu">
+<span class="sig-name descname"><span class="pre">workers_per_gpu</span></span><a class="headerlink" href="#susan.modules.Averager.workers_per_gpu" title="Link to this definition">¶</a></dt>
+<dd><p>Workers per GPU.  Each worker is a CPU thread that crops the particles
+and a GPU thread that processes them, so more workers help when the
+cropping is the bottleneck, at the cost of GPU memory per worker.
+Default: <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>int</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="susan.modules.Averager.bandpass_fpix">
 <span class="sig-name descname"><span class="pre">bandpass_fpix</span></span><a class="headerlink" href="#susan.modules.Averager.bandpass_fpix" title="Link to this definition">¶</a></dt>
 <dd><p>Bandpass in Fourier pixels of the box, applied during back-projection.  See
@@ -726,6 +740,7 @@ etc.</p></li>
 <li><a class="reference internal" href="#">susan.modules.Averager</a><ul>
 <li><a class="reference internal" href="#susan.modules.Averager"><code class="docutils literal notranslate"><span class="pre">Averager</span></code></a><ul>
 <li><a class="reference internal" href="#susan.modules.Averager.list_gpus_ids"><code class="docutils literal notranslate"><span class="pre">Averager.list_gpus_ids</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.Averager.workers_per_gpu"><code class="docutils literal notranslate"><span class="pre">Averager.workers_per_gpu</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Averager.bandpass_fpix"><code class="docutils literal notranslate"><span class="pre">Averager.bandpass_fpix</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Averager.extra_padding"><code class="docutils literal notranslate"><span class="pre">Averager.extra_padding</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Averager.rec_halfsets"><code class="docutils literal notranslate"><span class="pre">Averager.rec_halfsets</span></code></a></li>

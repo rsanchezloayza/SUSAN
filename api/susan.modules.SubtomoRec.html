@@ -334,6 +334,20 @@ back-projection in real space of the box voxels (<code class="docutils literal n
 </dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.SubtomoRec.workers_per_gpu">
+<span class="sig-name descname"><span class="pre">workers_per_gpu</span></span><a class="headerlink" href="#susan.modules.SubtomoRec.workers_per_gpu" title="Link to this definition">¶</a></dt>
+<dd><p>Workers per GPU.  Each worker is a CPU thread that crops the particles
+and a GPU thread that processes them, so more workers help when the
+cropping is the bottleneck, at the cost of GPU memory per worker.
+Default: <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>int</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="susan.modules.SubtomoRec.rec_mode">
 <span class="sig-name descname"><span class="pre">rec_mode</span></span><a class="headerlink" href="#susan.modules.SubtomoRec.rec_mode" title="Link to this definition">¶</a></dt>
 <dd><p><code class="docutils literal notranslate"><span class="pre">'dfr'</span></code>: direct Fourier reconstruction (with the sampling-function
@@ -681,6 +695,7 @@ Default: <code class="docutils literal notranslate"><span class="pre">boost_lowf
 <li><a class="reference internal" href="#">susan.modules.SubtomoRec</a><ul>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec"><code class="docutils literal notranslate"><span class="pre">SubtomoRec</span></code></a><ul>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.list_gpus_ids"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.list_gpus_ids</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.SubtomoRec.workers_per_gpu"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.workers_per_gpu</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.rec_mode"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.rec_mode</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.radial_wgt"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.radial_wgt</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.SubtomoRec.halo"><code class="docutils literal notranslate"><span class="pre">SubtomoRec.halo</span></code></a></li>

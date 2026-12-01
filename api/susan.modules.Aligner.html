@@ -328,6 +328,20 @@
 </dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.Aligner.workers_per_gpu">
+<span class="sig-name descname"><span class="pre">workers_per_gpu</span></span><a class="headerlink" href="#susan.modules.Aligner.workers_per_gpu" title="Link to this definition">¶</a></dt>
+<dd><p>Workers per GPU.  Each worker is a CPU thread that crops the particles
+and a GPU thread that processes them, so more workers help when the
+cropping is the bottleneck, at the cost of GPU memory per worker.
+Default: <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>int</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="susan.modules.Aligner.bandpass_fpix">
 <span class="sig-name descname"><span class="pre">bandpass_fpix</span></span><a class="headerlink" href="#susan.modules.Aligner.bandpass_fpix" title="Link to this definition">¶</a></dt>
 <dd><p>Bandpass in Fourier pixels of the box, applied to both particle and reference.  See
@@ -972,6 +986,7 @@ of the output files (<code class="docutils literal notranslate"><span class="pre
 <li><a class="reference internal" href="#">susan.modules.Aligner</a><ul>
 <li><a class="reference internal" href="#susan.modules.Aligner"><code class="docutils literal notranslate"><span class="pre">Aligner</span></code></a><ul>
 <li><a class="reference internal" href="#susan.modules.Aligner.list_gpus_ids"><code class="docutils literal notranslate"><span class="pre">Aligner.list_gpus_ids</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.Aligner.workers_per_gpu"><code class="docutils literal notranslate"><span class="pre">Aligner.workers_per_gpu</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.bandpass_fpix"><code class="docutils literal notranslate"><span class="pre">Aligner.bandpass_fpix</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.dimensionality"><code class="docutils literal notranslate"><span class="pre">Aligner.dimensionality</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.extra_padding"><code class="docutils literal notranslate"><span class="pre">Aligner.extra_padding</span></code></a></li>

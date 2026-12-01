@@ -329,6 +329,20 @@ then call <a class="reference internal" href="#susan.modules.CtfEstimator.estima
 </dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.CtfEstimator.workers_per_gpu">
+<span class="sig-name descname"><span class="pre">workers_per_gpu</span></span><a class="headerlink" href="#susan.modules.CtfEstimator.workers_per_gpu" title="Link to this definition">¶</a></dt>
+<dd><p>Workers per GPU.  Each worker is a CPU thread that crops the particles
+and a GPU thread that processes them, so more workers help when the
+cropping is the bottleneck, at the cost of GPU memory per worker.
+Default: <code class="docutils literal notranslate"><span class="pre">2</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>int</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="susan.modules.CtfEstimator.resolution_max">
 <span class="sig-name descname"><span class="pre">resolution_max</span></span><a class="headerlink" href="#susan.modules.CtfEstimator.resolution_max" title="Link to this definition">¶</a></dt>
 <dd><p>Highest resolution, in Ångströms, included in the CTF fit.  It sets the
@@ -617,6 +631,7 @@ defocus values applied for every tomogram.</p>
 <li><a class="reference internal" href="#">susan.modules.CtfEstimator</a><ul>
 <li><a class="reference internal" href="#susan.modules.CtfEstimator"><code class="docutils literal notranslate"><span class="pre">CtfEstimator</span></code></a><ul>
 <li><a class="reference internal" href="#susan.modules.CtfEstimator.list_gpus_ids"><code class="docutils literal notranslate"><span class="pre">CtfEstimator.list_gpus_ids</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.CtfEstimator.workers_per_gpu"><code class="docutils literal notranslate"><span class="pre">CtfEstimator.workers_per_gpu</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.CtfEstimator.resolution_max"><code class="docutils literal notranslate"><span class="pre">CtfEstimator.resolution_max</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.CtfEstimator.defocus_angstroms"><code class="docutils literal notranslate"><span class="pre">CtfEstimator.defocus_angstroms</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.CtfEstimator.resolution_thres"><code class="docutils literal notranslate"><span class="pre">CtfEstimator.resolution_thres</span></code></a></li>

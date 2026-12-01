@@ -355,6 +355,20 @@ Individual pipeline steps (<a class="reference internal" href="#susan.project.Su
 <span class="sig-name descname"><span class="pre">initial_particles</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvg.initial_particles" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvg.initial_reliability">
+<span class="sig-name descname"><span class="pre">initial_reliability</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#susan.project.SubtomoAvg.SubtomoAvg.initial_reliability" title="Link to this definition">¶</a></dt>
+<dd><p>A <code class="docutils literal notranslate"><span class="pre">.reliability.npz</span></code> from another project with the same particles and
+tilts (e.g. the bin2 project for a bin1 one), used as the reliability of
+iteration 0 while this project has no statistics of its own
+(<a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.use_2d_stats" title="susan.project.SubtomoAvg.SubtomoAvg.use_2d_stats"><code class="xref py py-attr docutils literal notranslate"><span class="pre">use_2d_stats</span></code></a> and <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.use_ctf_stats" title="susan.project.SubtomoAvg.SubtomoAvg.use_ctf_stats"><code class="xref py py-attr docutils literal notranslate"><span class="pre">use_ctf_stats</span></code></a> 0): the 3-D alignment
+and the reconstruction use it, and every iteration passes it on.  Its
+components are in physical units (Angstroms^2) and conservative at a
+finer binning (bin2 shift and angle uncertainties are larger).  Rows are
+matched by <code class="docutils literal notranslate"><span class="pre">ptcl_id</span></code>; a different number of tilts is an error.
+Default: <code class="docutils literal notranslate"><span class="pre">''</span></code> (none).</p>
+</dd></dl>
+
 <p class="rubric">GPU &amp; processing</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="susan.project.SubtomoAvg.SubtomoAvg.list_gpus_ids">
@@ -504,6 +518,16 @@ from the reference mask), and the <a class="reference internal" href="#susan.pro
 null of <code class="xref py py-meth docutils literal notranslate"><span class="pre">update_null()</span></code> is the baseline of the 2-D weights when
 there is one, otherwise the second CC peak.  <code class="docutils literal notranslate"><span class="pre">None</span></code>: the
 <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.cc_threshold" title="susan.project.SubtomoAvg.SubtomoAvg.cc_threshold"><code class="xref py py-attr docutils literal notranslate"><span class="pre">cc_threshold</span></code></a> selection only.  Default: <code class="docutils literal notranslate"><span class="pre">SolverHighRes()</span></code>.</p>
+<p>The reliability it computes (per-tilt scale, B_shift, B_ang, B_tilt;
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">SolverHighRes.components()</span></code>) is kept in
+<code class="docutils literal notranslate"><span class="pre">particles.reliability.npz</span></code>.  The next iteration reuses its parent’s
+file while <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.use_2d_stats" title="susan.project.SubtomoAvg.SubtomoAvg.use_2d_stats"><code class="xref py py-attr docutils literal notranslate"><span class="pre">use_2d_stats</span></code></a> and <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.use_ctf_stats" title="susan.project.SubtomoAvg.SubtomoAvg.use_ctf_stats"><code class="xref py py-attr docutils literal notranslate"><span class="pre">use_ctf_stats</span></code></a> are unchanged
+(the statistics are not read again), and a 3-D alignment uses it: the
+aligner input gets <code class="docutils literal notranslate"><span class="pre">prj_w</span></code> = <code class="docutils literal notranslate"><span class="pre">sqrt(prj_w</span> <span class="pre">*</span> <span class="pre">scale)</span></code> and <code class="docutils literal notranslate"><span class="pre">def_ExFl</span></code>
++= B_tilt (relative to the best tilt of the tomogram and half-set) +
+B_shift + B_ang, a matched-filter weighting of the correlation; the
+aligned particles get the input <code class="docutils literal notranslate"><span class="pre">prj_w</span></code>, <code class="docutils literal notranslate"><span class="pre">def_mres</span></code>, <code class="docutils literal notranslate"><span class="pre">def_Bfct</span></code>
+and <code class="docutils literal notranslate"><span class="pre">def_ExFl</span></code> back.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -513,8 +537,8 @@ there is one, otherwise the second CC peak.  <code class="docutils literal notra
 <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.solver_highres" title="susan.project.SubtomoAvg.SubtomoAvg.solver_highres"><code class="xref py py-attr docutils literal notranslate"><span class="pre">solver_highres</span></code></a>, <code class="docutils literal notranslate"><span class="pre">0</span></code> none.  Set to the iteration by every 2-D
 iteration with <code class="docutils literal notranslate"><span class="pre">'alignment_stats'</span></code> or <code class="docutils literal notranslate"><span class="pre">'alignment_covar'</span></code> (before
 <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.solver_highres" title="susan.project.SubtomoAvg.SubtomoAvg.solver_highres"><code class="xref py py-attr docutils literal notranslate"><span class="pre">solver_highres</span></code></a>, so it uses its own); kept in <code class="docutils literal notranslate"><span class="pre">project.json</span></code>.
-<code class="xref py py-meth docutils literal notranslate"><span class="pre">set_iteration_3D()</span></code> and <code class="xref py py-meth docutils literal notranslate"><span class="pre">set_iteration_2D()</span></code> set it to <code class="docutils literal notranslate"><span class="pre">0</span></code>
-(their alignments move the particles away from the statistics).  A missing file or a different number of particles skips that
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">set_iteration_2D()</span></code> sets it to <code class="docutils literal notranslate"><span class="pre">0</span></code> (its alignment re-fits every
+projection); 3-D iterations keep it.  A missing file or a different number of particles skips that
 part with a warning.  A later <code class="docutils literal notranslate"><span class="pre">'refinement_covar'</span></code> CTF iteration
 (<a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.use_ctf_stats" title="susan.project.SubtomoAvg.SubtomoAvg.use_ctf_stats"><code class="xref py py-attr docutils literal notranslate"><span class="pre">use_ctf_stats</span></code></a>) replaces its shift posterior.</p>
 </dd></dl>
@@ -527,8 +551,8 @@ part with a warning.  A later <code class="docutils literal notranslate"><span c
 or <code class="docutils literal notranslate"><span class="pre">'refinement_covar'</span></code> (<code class="docutils literal notranslate"><span class="pre">particles.stats.npz</span></code>: the shift
 posterior and the CC at the refined CTF; when later than
 <a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.use_2d_stats" title="susan.project.SubtomoAvg.SubtomoAvg.use_2d_stats"><code class="xref py py-attr docutils literal notranslate"><span class="pre">use_2d_stats</span></code></a> its shift posterior gives B_shift).
-<code class="xref py py-meth docutils literal notranslate"><span class="pre">set_iteration_3D()</span></code> and <code class="xref py py-meth docutils literal notranslate"><span class="pre">set_iteration_2D()</span></code> set it to <code class="docutils literal notranslate"><span class="pre">0</span></code>
-when it points to <code class="docutils literal notranslate"><span class="pre">'refinement_covar'</span></code> evidence.</p>
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">set_iteration_2D()</span></code> sets it to <code class="docutils literal notranslate"><span class="pre">0</span></code> when it points to
+<code class="docutils literal notranslate"><span class="pre">'refinement_covar'</span></code> evidence; 3-D iterations keep it.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -1101,6 +1125,7 @@ reference is stabilising.  Both iterations must be kept.</p>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.tomogram_file"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.tomogram_file</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.initial_reference"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.initial_reference</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.initial_particles"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.initial_particles</span></code></a></li>
+<li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.initial_reliability"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.initial_reliability</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.list_gpus_ids"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.list_gpus_ids</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.iteration_type"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.iteration_type</span></code></a></li>
 <li><a class="reference internal" href="#susan.project.SubtomoAvg.SubtomoAvg.cc_threshold"><code class="docutils literal notranslate"><span class="pre">SubtomoAvg.cc_threshold</span></code></a></li>
