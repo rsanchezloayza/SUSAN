@@ -78,6 +78,7 @@ public:
     int max_K;
     DoubleBufferHandler *p_buffer;
     GPU::GHostSingle    *c_rslt;
+    GPU::GHostSingle    *c_wgt;
 
     CtfGpuWorker() {
     }
@@ -116,8 +117,7 @@ protected:
             }
             p_buffer->RO_sync();
         }
-        gpu.apply_wgt();
-        gpu.download(c_rslt->ptr);
+        gpu.download(c_rslt->ptr,c_wgt->ptr);
         gpu.stream.sync();
     }
 
@@ -131,8 +131,7 @@ protected:
             }
             p_buffer->RO_sync();
         }
-        gpu.apply_wgt();
-        gpu.download(c_rslt->ptr);
+        gpu.download(c_rslt->ptr,c_wgt->ptr);
         gpu.stream.sync();
     }
 
@@ -150,6 +149,7 @@ public:
     float           *base_defocus;
 
     GPU::GHostSingle c_rslt;
+    GPU::GHostSingle c_wgt;
 
     SubstackCrop    ss_cropper;
 
@@ -192,6 +192,7 @@ protected:
         GPU::Stream stream;
         stream.configure();
         c_rslt.alloc(((p_info->box_size/2)+1)*p_info->box_size*max_K);
+        c_wgt.alloc(((p_info->box_size/2)+1)*p_info->box_size*max_K);
         CtfBuffer buffer_a(p_info->box_size,max_K);
         CtfBuffer buffer_b(p_info->box_size,max_K);
         PBarrier local_barrier(2);
@@ -223,6 +224,7 @@ protected:
         gpu_worker.N          = p_info->box_size;
         gpu_worker.max_K      = max_K;
         gpu_worker.c_rslt     = &c_rslt;
+        gpu_worker.c_wgt      = &c_wgt;
         gpu_worker.start();
     }
 
@@ -348,7 +350,7 @@ protected:
                 printf("\r      - Tomo %3d [%5d particles]: %6.2f%%",tomo.tomo_id,ptcls.n_ptcl,100*float(count)/float(ptcls.n_ptcl));
                 fflush(stdout);
             }
-            sleep(2);
+            sleep(SUSAN_PROGRESS_POLL_SEC);
         }
         if( show ) {
             printf("\r      - Tomo %3d [%5d particles]: %6.2f%%.",tomo.tomo_id,ptcls.n_ptcl,100.0);
@@ -357,7 +359,7 @@ protected:
 
         w_cmd.presend_sync();
         clear_workers();
-        reduce_and_bcast(tomo.stk_dim.z);
+        reduce_workers(tomo.stk_dim.z);
         if( p_info->log_level > 1 ) {
             sprintf(filename,"%s/Tomo%05d/ctf_average_raw.mrc",p_info->out_dir,tomo.tomo_id);
             Mrc::write(workers[0].c_rslt.ptr,(p_info->box_size/2)+1,p_info->box_size,tomo.num_proj,filename);
@@ -379,7 +381,7 @@ protected:
                 printf("\r        Normalizing [%5d particles]: %6.2f%%",ptcls.n_ptcl,100*float(count)/float(ptcls.n_ptcl));
                 fflush(stdout);
             }
-            sleep(2);
+            sleep(SUSAN_PROGRESS_POLL_SEC);
         }
         if( show ) {
             printf("\r        Normalizing [%5d particles]: %6.2f%%.",ptcls.n_ptcl,100.0);
@@ -388,7 +390,7 @@ protected:
 
         w_cmd.presend_sync();
         clear_workers();
-        reduce_and_bcast(tomo.stk_dim.z);
+        reduce_workers(tomo.stk_dim.z);
         if( p_info->log_level > 1 ) {
             sprintf(filename,"%s/Tomo%05d/ctf_normalized_raw.mrc",p_info->out_dir,tomo.tomo_id);
             Mrc::write(workers[0].c_rslt.ptr,(p_info->box_size/2)+1,p_info->box_size,tomo.num_proj,filename);
@@ -422,18 +424,16 @@ protected:
         return count;
     }
 
-    void reduce_and_bcast(const int K) {
-        int p = (p_info->box_size/2+1)*p_info->box_size;
-        int l = p*K;
-        
-        if( p_info->n_threads > 1 ) {
-            for(int i=1;i<p_info->n_threads;i++)
-                Math::sum(workers[0].c_rslt.ptr,workers[i].c_rslt.ptr,l);
-            Math::mul(workers[0].c_rslt.ptr,1.0f/p_info->n_threads,l);
-
-            for(int i=1;i<p_info->n_threads;i++)
-                memcpy(workers[i].c_rslt.ptr,workers[0].c_rslt.ptr,l*sizeof(float));
+    void reduce_workers(const int K) {
+        int l = (p_info->box_size/2+1)*p_info->box_size*K;
+        float*acc = workers[0].c_rslt.ptr;
+        float*wgt = workers[0].c_wgt.ptr;
+        for(int i=1;i<p_info->n_threads;i++) {
+            Math::sum(acc,workers[i].c_rslt.ptr,l);
+            Math::sum(wgt,workers[i].c_wgt.ptr,l);
         }
+        for(int j=0;j<l;j++)
+            acc[j] /= (wgt[j] < 1e-6f) ? 1.0f : wgt[j];
     }
 
     void clear_workers() {

@@ -47,7 +47,7 @@ public:
     GPU::Stream       stream;
     GPU::GArrDouble   ss_acc;
     GPU::GArrDouble   ss_wgt;
-    GPU::GArrSingle   ss_norm;
+    GPU::GArrSingle   ss_wgt_out;
     GPU::GArrSingle3  ss_vec_r;
     GPU::GArrSingle   ss_ctf_ps;
     GPU::GArrSingle   ss_bufferA;
@@ -66,7 +66,7 @@ public:
 
         ss_acc.alloc(ss_siz.x*ss_siz.y*ss_siz.z);
         ss_wgt.alloc(ss_siz.x*ss_siz.y*ss_siz.z);
-        ss_norm.alloc(ss_siz.x*ss_siz.y*ss_siz.z);
+        ss_wgt_out.alloc(ss_siz.x*ss_siz.y*ss_siz.z);
         ss_vec_r.alloc(ss_siz.x*ss_siz.y);
         ss_ctf_ps.alloc(ss_siz.x*ss_siz.y*ss_siz.z);
         ss_bufferA.alloc(ss_buf.x*ss_buf.y*ss_buf.z);
@@ -109,12 +109,10 @@ public:
         GpuKernels::stk_hanning  <<<grd_buf,blk,0,stream.strm>>>(p_data,ss_buf);
     }
 
-    void apply_wgt() {
-        GpuKernelsCtf::divide<<<grd,blk,0,stream.strm>>>(ss_ctf_ps.ptr,ss_acc.ptr,ss_wgt.ptr,ss_siz);
-    }
-
-    void download(single*c_rslt) {
-        GPU::download_async(c_rslt,ss_ctf_ps.ptr,ss_siz.x*ss_siz.y*ss_siz.z,stream.strm);
+    void download(single*c_acc,single*c_wgt) {
+        GpuKernelsCtf::acc_to_single<<<grd,blk,0,stream.strm>>>(ss_ctf_ps.ptr,ss_wgt_out.ptr,ss_acc.ptr,ss_wgt.ptr,ss_siz);
+        GPU::download_async(c_acc,ss_ctf_ps.ptr,ss_siz.x*ss_siz.y*ss_siz.z,stream.strm);
+        GPU::download_async(c_wgt,ss_wgt_out.ptr,ss_siz.x*ss_siz.y*ss_siz.z,stream.strm);
     }
 
 protected:

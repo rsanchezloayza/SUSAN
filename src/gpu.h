@@ -127,6 +127,13 @@ inline bool check_gpu_id_list(const int n_gpu,const uint32 p_gpu[]) {
     return rslt;
 }
 
+inline bool check_workers_per_gpu(const int n_threads,const int n_gpu) {
+    if( n_gpu > 0 && n_threads >= n_gpu && n_threads % n_gpu == 0 )
+        return true;
+    fprintf(stderr,"The number of threads (%d) must be a multiple of the number of GPUs (%d).\n",n_threads,n_gpu);
+    return false;
+}
+
 class Stream {
 public:
     cudaStream_t strm;

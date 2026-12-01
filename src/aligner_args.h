@@ -153,6 +153,9 @@ inline bool validate(const Info&info) {
         fprintf(stderr,"Error with CUDA devices.\n");
         rslt = false;
     }
+    if( !GPU::check_workers_per_gpu(info.n_threads,info.n_gpu) ) {
+        rslt = false;
+    }
     if( info.output_type == ALI_OUTPUT_DENSE ) {
         if( info.refine_level > 0 ) {
             fprintf(stderr,"output_type dense requires refine levels = 0 (got %d).\n",info.refine_level);

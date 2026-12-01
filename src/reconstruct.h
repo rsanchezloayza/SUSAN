@@ -608,7 +608,7 @@ protected:
         while( (cur_progress=count_progress()) < ptcls_in_tomo ) {
             int total_progress = count_accumul();
             progress.update(total_progress,cur_progress==0);
-            sleep(2);
+            sleep(SUSAN_PROGRESS_POLL_SEC);
         }
     }
 

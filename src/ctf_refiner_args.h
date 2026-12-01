@@ -109,6 +109,9 @@ inline bool validate(const Info&info) {
         fprintf(stderr,"Error with CUDA devices.\n");
         rslt = false;
     }
+    if( !GPU::check_workers_per_gpu(info.n_threads,info.n_gpu) ) {
+        rslt = false;
+    }
     if( !(info.def_step > 0) ) {
         fprintf(stderr,"Invalid defocus search step: %f. It must be larger than 0.\n",info.def_step);
         rslt = false;

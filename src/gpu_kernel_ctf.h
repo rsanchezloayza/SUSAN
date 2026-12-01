@@ -393,6 +393,17 @@ __global__ void divide(float*p_out,const double*p_acc,const double*p_wgt,const i
     }
 }
 
+__global__ void acc_to_single(float*p_acc_out,float*p_wgt_out,const double*p_acc,const double*p_wgt,const int3 ss_siz) {
+
+    int3 ss_idx = get_th_idx();
+
+    if( ss_idx.x < ss_siz.x && ss_idx.y < ss_siz.y && ss_idx.z < ss_siz.z ) {
+        long ix = get_3d_idx(ss_idx,ss_siz);
+        p_acc_out[ix] = (float)p_acc[ix];
+        p_wgt_out[ix] = (float)p_wgt[ix];
+    }
+}
+
 __global__ void rmv_bg(float*p_out, const float*p_in, const float3*p_flt, const int n_flt, const int3 ss_siz) {
 
     int3 ss_idx = get_th_idx();

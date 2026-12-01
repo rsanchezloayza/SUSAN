@@ -61,6 +61,11 @@ def _get_gpu_str(list_gpus_ids):
     gpu_str = ','.join( str(num) for num in  list_gpus_ids )
     return gpu_str
 
+def _get_n_threads(list_gpus_ids, workers_per_gpu):
+    if int(workers_per_gpu) != workers_per_gpu or workers_per_gpu < 1:
+        raise ValueError('workers_per_gpu: an integer >= 1')
+    return int(workers_per_gpu)*len(list_gpus_ids)
+
 ###############################################################################
 
 class _BandpassFpix:
@@ -87,6 +92,11 @@ class Aligner(_BandpassFpix):
     ----------
     list_gpus_ids : list of int
         GPU device IDs to use.  Default: ``[0]``.
+    workers_per_gpu : int
+        Workers per GPU.  Each worker is a CPU thread that crops the particles
+        and a GPU thread that processes them, so more workers help when the
+        cropping is the bottleneck, at the cost of GPU memory per worker.
+        Default: ``1``.
     bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`
         Bandpass in Fourier pixels of the box, applied to both particle and reference.  See
         :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A
@@ -288,6 +298,7 @@ class Aligner(_BandpassFpix):
 
     def __init__(self):
         self.list_gpus_ids     = [0]
+        self.workers_per_gpu   = 1
         self.bandpass_fpix     = _dt.bandpass(0,-1,2)
         self.dimensionality    = 3
         self.extra_padding     = 0
@@ -487,7 +498,7 @@ class Aligner(_BandpassFpix):
             _warn_multiclass(refs_file,'The 2D alignment')
         if self.bandpass_fpix.lowpass <= 0:
             self.bandpass_fpix.lowpass = (box_size/2) - 1
-        n_threads = len(self.list_gpus_ids)
+        n_threads = _get_n_threads(self.list_gpus_ids,self.workers_per_gpu)
         gpu_str   = _get_gpu_str(self.list_gpus_ids)
         args =        ' -tomos_file '      + tomos_file
         args = args + ' -ptcls_in '        + ptcls_in
@@ -599,6 +610,11 @@ class Averager(_BandpassFpix):
     ----------
     list_gpus_ids : list of int
         GPU device IDs to use.  Default: ``[0]``.
+    workers_per_gpu : int
+        Workers per GPU.  Each worker is a CPU thread that crops the particles
+        and a GPU thread that processes them, so more workers help when the
+        cropping is the bottleneck, at the cost of GPU memory per worker.
+        Default: ``1``.
     bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`
         Bandpass in Fourier pixels of the box, applied during back-projection.  See
         :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A
@@ -705,6 +721,7 @@ class Averager(_BandpassFpix):
 
     def __init__(self):
         self.list_gpus_ids     = [0]
+        self.workers_per_gpu   = 1
         self.bandpass_fpix     = _dt.bandpass(0,-1,2)
         self.extra_padding     = 0
         self.rec_halfsets      = False
@@ -766,7 +783,7 @@ class Averager(_BandpassFpix):
         self._validate()
         if self.bandpass_fpix.lowpass <= 0:
             self.bandpass_fpix.lowpass = (box_size/2) - 1
-        n_threads = len(self.list_gpus_ids)
+        n_threads = _get_n_threads(self.list_gpus_ids,self.workers_per_gpu)
         gpu_str   = _get_gpu_str(self.list_gpus_ids)
         args =        ' -tomos_file '      + tomos_file
         args = args + ' -out_prefix '      + out_pfx
@@ -865,6 +882,11 @@ class SubtomoRec(_BandpassFpix):
     ----------
     list_gpus_ids : list of int
         GPU device IDs to use.  Default: ``[0]``.
+    workers_per_gpu : int
+        Workers per GPU.  Each worker is a CPU thread that crops the particles
+        and a GPU thread that processes them, so more workers help when the
+        cropping is the bottleneck, at the cost of GPU memory per worker.
+        Default: ``1``.
     rec_mode : str
         ``'dfr'``: direct Fourier reconstruction (with the sampling-function
         inversion); accurate near the box centre.  ``'wbp'``: the filtered
@@ -959,6 +981,7 @@ class SubtomoRec(_BandpassFpix):
 
     def __init__(self):
         self.list_gpus_ids     = [0]
+        self.workers_per_gpu   = 1
         self.rec_mode          = 'dfr'
         self.radial_wgt        = 'crowther'
         self.halo              = 0
@@ -1070,7 +1093,7 @@ class SubtomoRec(_BandpassFpix):
         self._validate()
         if self.bandpass_fpix.lowpass <= 0:
             self.bandpass_fpix.lowpass = box_size/2-1
-        n_threads = len(self.list_gpus_ids)
+        n_threads = _get_n_threads(self.list_gpus_ids,self.workers_per_gpu)
         gpu_str   = _get_gpu_str(self.list_gpus_ids)
         args =        ' -tomos_file '      + tomos_file
         args = args + ' -out_dir '         + out_dir
@@ -1226,6 +1249,11 @@ class CtfEstimator:
     ----------
     list_gpus_ids : list of int
         GPU device IDs to use.  Default: ``[0]``.
+    workers_per_gpu : int
+        Workers per GPU.  Each worker is a CPU thread that crops the particles
+        and a GPU thread that processes them, so more workers help when the
+        cropping is the bottleneck, at the cost of GPU memory per worker.
+        Default: ``2``.
     resolution_max : float
         Highest resolution, in Ångströms, included in the CTF fit.  It sets the
         target sampling of the linearization (``new_apix = resolution_max/2``)
@@ -1302,6 +1330,7 @@ class CtfEstimator:
 
     def __init__(self):
         self.list_gpus_ids     = [0]
+        self.workers_per_gpu   = 2
         self.resolution_max    = 7
         self.defocus_angstroms = _dt.range_params(10000,65000)
         self.resolution_thres  = 0.75
@@ -1349,7 +1378,7 @@ class CtfEstimator:
         self._validate()
         if out_dir[-1] == '/':
             out_dir = out_dir[:-1]
-        n_threads = len(self.list_gpus_ids)
+        n_threads = _get_n_threads(self.list_gpus_ids,self.workers_per_gpu)
         gpu_str   = _get_gpu_str(self.list_gpus_ids)
         args =        ' -tomos_in '        + tomos_file
         args = args + ' -data_out '        + out_dir
@@ -1435,6 +1464,11 @@ class CtfRefiner(_BandpassFpix):
     ----------
     list_gpus_ids : list of int
         GPU device IDs to use.  Default: ``[0]``.
+    workers_per_gpu : int
+        Workers per GPU.  Each worker is a CPU thread that crops the particles
+        and a GPU thread that processes them, so more workers help when the
+        cropping is the bottleneck, at the cost of GPU memory per worker.
+        Default: ``1``.
     bandpass_fpix : :class:`~susan.utils.datatypes.bandpass`
         Bandpass in Fourier pixels of the box, applied during refinement.  See
         :class:`~susan.utils.datatypes.bandpass` for the exact shape.  A
@@ -1558,6 +1592,7 @@ class CtfRefiner(_BandpassFpix):
 
     def __init__(self):
         self.list_gpus_ids      = [0]
+        self.workers_per_gpu    = 1
         self.bandpass_fpix      = _dt.bandpass(0,-1,2)
         self.extra_padding      = 0
         self.padding_type       = 'noise'
@@ -1671,7 +1706,7 @@ class CtfRefiner(_BandpassFpix):
         _warn_multiclass(refs_file,'The CTF refinement')
         if self.bandpass_fpix.lowpass <= 0:
             self.bandpass_fpix.lowpass = (box_size/2) - 1
-        n_threads = len(self.list_gpus_ids)
+        n_threads = _get_n_threads(self.list_gpus_ids,self.workers_per_gpu)
         gpu_str   = _get_gpu_str(self.list_gpus_ids)
         args =        ' -tomos_file '      + tomos_file
         args = args + ' -ptcls_in '        + ptcls_in
