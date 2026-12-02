@@ -287,12 +287,12 @@ public:
         GpuKernels::apply_radial_wgt<<<grd,blk,0,stream.strm>>>(ss_fourier.ptr,w_total,limit,ss);
     }
 
-    void apply_radial_wgt_sqrt(float w_total,float crowther_limit,int k,GPU::Stream&stream) {
+    void apply_radial_wgt_sqrt(GPU::GArrProj2D&ali,float w_total,float crowther_limit,int k,GPU::Stream&stream) {
         int3 ss = make_int3(MP,NP,k);
         dim3 blk = GPU::get_block_size_2D();
         dim3 grd = GPU::calc_grid_size(blk,MP,NP,k);
         float limit = fminf(crowther_limit,MP);
-        GpuKernels::apply_radial_wgt_sqrt<<<grd,blk,0,stream.strm>>>(ss_fourier.ptr,w_total,limit,ss);
+        GpuKernels::apply_radial_wgt_sqrt<<<grd,blk,0,stream.strm>>>(ss_fourier.ptr,ali.ptr,w_total,limit,ss);
     }
 
     void apply_bandpass(GPU::GArrDefocus&p_def,float3 bandpass,int k,GPU::Stream&stream) {
@@ -545,12 +545,12 @@ public:
         GpuKernels::kb_prefilter<<<grd,blk,0,stream.strm>>>(prj_c.ptr,kb,M,N,k);
     }
 
-    void apply_radial_wgt_sqrt(float w_total,float crowther_limit,int k,GPU::Stream&stream) {
+    void apply_radial_wgt_sqrt(GPU::GArrProj2D&ali,float w_total,float crowther_limit,int k,GPU::Stream&stream) {
         int3 ss = make_int3(M,N,k);
         dim3 blk = GPU::get_block_size_2D();
         dim3 grd = GPU::calc_grid_size(blk,M,N,k);
         float limit = fminf(crowther_limit,(float)M);
-        GpuKernels::apply_radial_wgt_sqrt<<<grd,blk,0,stream.strm>>>(prj_c.ptr,w_total,limit,ss);
+        GpuKernels::apply_radial_wgt_sqrt<<<grd,blk,0,stream.strm>>>(prj_c.ptr,ali.ptr,w_total,limit,ss);
     }
 
     void multiply(GPU::GArrSingle&p_wgt,int k,GPU::Stream&stream) {

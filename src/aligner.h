@@ -462,7 +462,7 @@ protected:
         ss_data .apply_exposure_filt(ptr->ctf_vals,ptr->g_def,ptr->K,stream);
 
         if( apply_wbp_ramp )
-            ss_data.apply_radial_wgt_sqrt(total_proj_weight(ptr),ptr->crowther_limit,ptr->K,stream);
+            ss_data.apply_radial_wgt_sqrt(ptr->g_ali,total_proj_weight(ptr),ptr->crowther_limit,ptr->K,stream);
 
         rad_avgr.normalize_stacks(ss_data.ss_fourier,ptr->K,stream);
         ss_data .apply_bandpass(ptr->g_def,bandpass,ptr->K,stream);
@@ -500,7 +500,7 @@ protected:
         if( ctf_type == ALI_CTF_ON_REFERENCE )
             ali_data.multiply(ctf_wgt,ptr->K,stream);
 
-        ali_data.apply_radial_wgt_sqrt(w_total,ptr->crowther_limit,ptr->K,stream);
+        ali_data.apply_radial_wgt_sqrt(ptr->g_ali,w_total,ptr->crowther_limit,ptr->K,stream);
 
         rad_avgr.normalize_stacks(ali_data.prj_c,ptr->K,stream);
 

@@ -1849,7 +1849,9 @@ __global__ void apply_radial_wgt(float2*p_data,const float w_total,float crowthe
     }
 }
 
-__global__ void apply_radial_wgt_sqrt(float2*p_data,const float w_total,float crowther_limit,const int3 ss_siz) {
+/// sqrt of the WBP ramp on the frequency normal to the tilt axis (the image of the tomogram y axis in the projection,
+/// column 1 of R_base = row 1 of the stored R), as wbp_filter: |kx| for an aligned stack, any in-plane angle for a raw one.
+__global__ void apply_radial_wgt_sqrt(float2*p_data,const Proj2D*p_ali,const float w_total,float crowther_limit,const int3 ss_siz) {
 
     int3 ss_idx = get_th_idx();
 
@@ -1858,8 +1860,12 @@ __global__ void apply_radial_wgt_sqrt(float2*p_data,const float w_total,float cr
         int idx = get_3d_idx(ss_idx,ss_siz);
         float2 val = p_data[ idx ];
 
+        float x  = ss_idx.x;
+        float y  = ss_idx.y - ss_siz.y/2;
+        float ka = x*p_ali[ss_idx.z].R.yx + y*p_ali[ss_idx.z].R.yy;
+
         float w_off = 1/w_total;
-        float w = ss_idx.x;
+        float w = sqrtf(fmaxf(x*x + y*y - ka*ka,0.0f));
         w = fminf(w/crowther_limit,1.0);
         w = (1-w_off)*w + w_off;
         w = sqrtf(w);
