@@ -22,7 +22,7 @@
 Keys, with n the particles and K the projections of the particles file:
 
 ``ptcl_id``, ``tomo_id`` (n,)
-    Rows, matched to particles by ``ptcl_id``.
+    Rows, matched to particles by (``tomo_id``, ``ptcl_id``).
 ``scale`` (n, K), float32
     Multiplier of the input ``prj_w`` (the normalized per-tilt signal scale; 0 where the 2D solver did not solve).
 ``b_shift``, ``b_ang`` (n, K), float32
@@ -87,29 +87,32 @@ def read(filename):
     return R
 
 
+def _keys(tomo_id, ptcl_id):
+    return (_np.asarray(tomo_id).astype(_np.int64).ravel() << 32) | _np.asarray(ptcl_id).astype(_np.int64).ravel()
+
+
 def match(R, ptcls):
-    """R with its rows in the order of the particles (:class:`susan.data.Particles`), by ptcl_id.  Particles without
-    a row get neutral values (scale 1, B 0, b_tilt NaN), with a warning.  A different number of projections, or a
-    ptcl_id in another tomogram, is an error."""
-    pid = ptcls.ptcl_id.flatten().astype(_np.int64)
-    tid = ptcls.tomo_id.flatten().astype(_np.int64)
+    """R with its rows in the order of the particles (:class:`susan.data.Particles`), by (tomo_id, ptcl_id).
+    Particles without a row get neutral values (scale 1, B 0, b_tilt NaN), with a warning.  A different number of
+    projections is an error."""
     n, K = ptcls.prj_w.shape
     k_r = next((R[k].shape[1] for k in COMPONENTS if R.get(k) is not None), K)
     if k_r != K:
         raise ValueError('The reliability has %d projections per particle, the particles %d.' % (k_r, K))
-    rid = _np.asarray(R['ptcl_id']).astype(_np.int64)
-    order = _np.argsort(rid, kind='stable')
-    pos = _np.searchsorted(rid[order], pid)
-    pos[pos >= len(rid)] = 0
-    row = order[pos] if len(rid) else _np.zeros(n, dtype=_np.int64)
-    found = (rid[row] == pid) if len(rid) else _np.zeros(n, dtype=bool)
-    if (_np.asarray(R['tomo_id']).astype(_np.int64)[row[found]] != tid[found]).any():
-        raise ValueError('The reliability puts particles in other tomograms (ptcl_id does not match).')
+    pk = _keys(ptcls.tomo_id, ptcls.ptcl_id)
+    rk = _keys(R['tomo_id'], R['ptcl_id'])
+    if _np.array_equal(rk, pk):
+        return R
+    order = _np.argsort(rk, kind='stable')
+    pos = _np.minimum(_np.searchsorted(rk[order], pk), max(len(rk) - 1, 0))
+    row = order[pos] if len(rk) else _np.zeros(n, dtype=_np.int64)
+    found = (rk[row] == pk) if len(rk) else _np.zeros(n, dtype=bool)
     if not found.all():
         _warnings.warn('%d of %d particles have no reliability: neutral values.' % ((~found).sum(), n),
                        RuntimeWarning, stacklevel=2)
     out = {k: v for k, v in R.items() if k not in COMPONENTS}
-    out['ptcl_id'], out['tomo_id'] = pid.astype(_np.uint32), tid.astype(_np.uint32)
+    out['ptcl_id'] = ptcls.ptcl_id.flatten().astype(_np.uint32)
+    out['tomo_id'] = ptcls.tomo_id.flatten().astype(_np.uint32)
     for k in COMPONENTS:
         if R.get(k) is None:
             out[k] = None

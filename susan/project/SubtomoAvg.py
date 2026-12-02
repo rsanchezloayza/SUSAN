@@ -872,7 +872,8 @@ class SubtomoAvg(SubtomoAvgCore):
        and the reconstruction use it, and every iteration passes it on.  Its
        components are in physical units (Angstroms^2) and conservative at a
        finer binning (bin2 shift and angle uncertainties are larger).  Rows are
-       matched by ``ptcl_id``; a different number of tilts is an error.
+       matched by (``tomo_id``, ``ptcl_id``); a different number of tilts is
+       an error.
        Default: ``''`` (none).
 
     .. rubric:: GPU & processing
@@ -1537,7 +1538,7 @@ class SubtomoAvg(SubtomoAvgCore):
         particles of the iteration."""
         R = self._reliability(cur, prv, ptcls)
         self._rel_cache = None
-        if R is not None and not _np.array_equal(R['ptcl_id'], ptcls.ptcl_id.flatten()):
+        if R is not None:
             R = _ssa_io.reliability.match(R, ptcls)
         P = self.solver_highres.apply(ptcls, R, cc_threshold=self.cc_threshold)
         if R is not None:
@@ -1591,8 +1592,7 @@ class SubtomoAvg(SubtomoAvgCore):
         """3-D aligner input: the particles of prv with prj_w = sqrt(prj_w scale) and def_ExFl += B_tilt (relative to
         the best tilt of each tomogram and half-set) + B_shift + B_ang; returns its path."""
         Q = _ssa_data.Particles(prv.ptcl_rslt)
-        if not _np.array_equal(R['ptcl_id'], Q.ptcl_id.flatten()):
-            R = _ssa_io.reliability.match(R, Q)
+        R = _ssa_io.reliability.match(R, Q)
         n, K = Q.prj_w.shape
         on = Q.prj_w > 0
         w = Q.prj_w.astype(_np.float64)
@@ -1622,7 +1622,7 @@ class SubtomoAvg(SubtomoAvgCore):
     def _restore_fields(ptcls_in, ptcls_out):
         """The reliability fields of the input (prj_w, def_mres, def_Bfct, def_ExFl) back in the aligned particles."""
         P, O = _ssa_data.Particles(ptcls_in), _ssa_data.Particles(ptcls_out)
-        if not _np.array_equal(P.ptcl_id, O.ptcl_id):
+        if not (_np.array_equal(P.ptcl_id, O.ptcl_id) and _np.array_equal(P.tomo_id, O.tomo_id)):
             raise RuntimeError('The aligned particles are not the input particles: %s' % ptcls_out)
         for f in ('prj_w', 'def_mres', 'def_Bfct', 'def_ExFl'):
             getattr(O, f)[:] = getattr(P, f)
