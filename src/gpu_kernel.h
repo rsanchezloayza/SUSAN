@@ -1537,6 +1537,20 @@ __global__ void load_pad(float*p_out,const float*p_in,const int3 half_pad,const 
 
 }
 
+/// p_data (ss, padded) *= p_wgt (n x n per section) at the unpadded positions (offset half_pad); unchanged elsewhere.
+__global__ void multiply_unpadded(float*p_data,const float*p_wgt,const int n,const int half_pad,const int3 ss) {
+
+    int3 ss_idx = get_th_idx();
+
+    if( ss_idx.x < ss.x && ss_idx.y < ss.y && ss_idx.z < ss.z ) {
+        const int x = ss_idx.x - half_pad;
+        const int y = ss_idx.y - half_pad;
+        if( x >= 0 && x < n && y >= 0 && y < n )
+            p_data[get_3d_idx(ss_idx,ss)] *= p_wgt[((size_t)ss_idx.z*n + y)*n + x];
+    }
+
+}
+
 __global__ void load_pad(float2*p_out,const float2*p_in,const int3 half_pad,const int3 ss_raw,const int3 ss_pad) {
 
     int3 ss_idx = get_th_idx();

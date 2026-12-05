@@ -62,6 +62,8 @@ public:
     GPU::GArrSingle2  g_pad;
     GPU::GArrProj2D   g_ali;
     GPU::GArrDefocus  g_def;
+    GPU::GHostSingle  c_lcc;   /// local_cc weights (N*N per projection)
+    GPU::GArrSingle   g_lcc;
     Particle ptcl;
     CtfConst ctf_vals;
     int K;
@@ -74,9 +76,13 @@ public:
 
     float crowther_limit;
 
-    AliBuffer(int N,int max_k) {
+    AliBuffer(int N,int max_k,bool local_cc=false) {
         c_stk.alloc(N*N*max_k);
         g_stk.alloc(N*N*max_k);
+        if( local_cc ) {
+            c_lcc.alloc(N*N*max_k);
+            g_lcc.alloc(N*N*max_k);
+        }
         c_pad.alloc(max_k);
         g_pad.alloc(max_k);
         c_ali.alloc(max_k);
@@ -111,6 +117,7 @@ public:
     int cc_stats;
     int max_K;
     bool ali_halves;
+    bool local_cc;
     float dilate;
     int   dilate_radius;
     float3 bandpass;
@@ -511,6 +518,9 @@ protected:
 
         ali_data.invert_fourier(ptr->K,stream);
 
+        if( local_cc )
+            ali_data.apply_local_cc(ptr->g_lcc,N,P/2,ptr->K,stream);
+
         Rot33 R_spc;
         if( off_space == REFERENCE_SPACE )
             Math::set(R_spc,R_tmp);
@@ -541,6 +551,9 @@ protected:
             ali_data.kb_prefilter(ptr->K,stream);
 
         ali_data.invert_fourier(ptr->K,stream);
+
+        if( local_cc )
+            ali_data.apply_local_cc(ptr->g_lcc,N,P/2,ptr->K,stream);
     }
 
     void angular_search_3D(AliRef&vol,AliSubstack&ss_data,GPU::GArrSingle&ctf_wgt,AliBuffer*ptr,AliData&ali_data,RadialAverager&rad_avgr,GPU::Stream&stream) {
@@ -950,7 +963,7 @@ public:
         if( info->type == 2 && !info->drift ) drift2D = false;
         if( info->type == 3 && !info->drift ) drift3D = false;
 
-        ss_cropper.init(N,info->norm_type,pad_type);
+        ss_cropper.init(N,info->norm_type,pad_type,info->lcn_ratio,info->local_cc);
     }
 
     void setup_working_data(float*stack,const ProjStats*proj_stats,ParticlesSubset*ptcls,Tomogram*tomo) {
@@ -968,8 +981,8 @@ protected:
         GPU::Stream stream;
         stream.configure();
         work_accumul = 0;
-        AliBuffer buffer_a(N,max_K);
-        AliBuffer buffer_b(N,max_K);
+        AliBuffer buffer_a(N,max_K,p_info->local_cc > 0);
+        AliBuffer buffer_b(N,max_K,p_info->local_cc > 0);
         PBarrier local_barrier(2);
         DoubleBufferHandler stack_buffer((void*)&buffer_a,(void*)&buffer_b,&local_barrier);
 
@@ -1010,6 +1023,7 @@ protected:
         gpu_worker.p_refs       = p_refs;
         gpu_worker.pad_type     = pad_type;
         gpu_worker.ali_halves   = p_info->ali_halves;
+        gpu_worker.local_cc     = p_info->local_cc > 0;
         gpu_worker.cc_stats     = p_info->cc_stats;
         gpu_worker.cc_type      = p_info->cc_type;
         gpu_worker.ctf_type     = p_info->ctf_type;
@@ -1126,6 +1140,12 @@ protected:
             DenseIO::snap_centre(pt_tomo,*p_tomo,p_info->dense_bin);
         ptr->set_tomo_pos(pt_tomo,p_tomo->tomo_center,p_tomo->pix_size);
 
+        float*p_lcc = NULL;
+        if( p_info->local_cc > 0 ) {
+            p_lcc = ptr->c_lcc.ptr;
+            std::fill(p_lcc,p_lcc+(size_t)N*N*ptr->K,1.0f);
+        }
+
         for(int k=0;k<ptr->K;k++) {
             if( ptr->ptcl.prj_w[k] > 0 ) {
 
@@ -1144,7 +1164,8 @@ protected:
                 Math::set( ptr->c_ali.ptr[k].R, R_gpu );
 
                 /// Crop
-                if( !ss_cropper.crop(ptr->c_stk.ptr+(k*N*N),ptr->c_pad.ptr[k],p_stack,pt_crop,k,ptr->ptcl.ptcl_id(),ref_cix) )
+                if( !ss_cropper.crop(ptr->c_stk.ptr+(k*N*N),ptr->c_pad.ptr[k],p_stack,pt_crop,k,ptr->ptcl.ptcl_id(),ref_cix,
+                                     p_lcc ? p_lcc+(size_t)k*N*N : NULL) )
                     ptr->c_ali.ptr[k].w = 0;
             }
             else {
@@ -1169,6 +1190,8 @@ protected:
         GPU::upload_async(ptr->g_pad.ptr,ptr->c_pad.ptr,max_K    ,strm);
         GPU::upload_async(ptr->g_ali.ptr,ptr->c_ali.ptr,max_K    ,strm);
         GPU::upload_async(ptr->g_def.ptr,ptr->c_def.ptr,max_K    ,strm);
+        if( p_info->local_cc > 0 )
+            GPU::upload_async(ptr->g_lcc.ptr,ptr->c_lcc.ptr,N*N*max_K,strm);
     }
 
 };
@@ -1222,7 +1245,7 @@ public:
         else
             load_references(in_p_refs);
 
-        if( info->norm_type == LOCAL_NORM )
+        if( info->norm_type == LOCAL_NORM || info->local_cc > 0 )
             print_local_radii(local_radii);
     }
 
@@ -1237,7 +1260,7 @@ protected:
         p_refs = new RefMap[R];
         for(int r=0;r<R;r++) {
             p_refs[r].load(in_p_refs->at(r));
-            if( p_info->norm_type == LOCAL_NORM )
+            if( p_info->norm_type == LOCAL_NORM || p_info->local_cc > 0 )
                 local_radii.push_back( p_refs[r].local_radius() );
         }
     }
@@ -1313,7 +1336,7 @@ protected:
             /// Standard load: reads map/mask and applies the first
             /// normalize_masked (the result is mask*vol).
             p_refs[r].load(in_p_refs->at(r));
-            if( p_info->norm_type == LOCAL_NORM )
+            if( p_info->norm_type == LOCAL_NORM || p_info->local_cc > 0 )
                 local_radii.push_back( p_refs[r].local_radius() );
 
             if( p_refs[r].has_ref_mask() ) {

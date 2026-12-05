@@ -210,8 +210,10 @@ typedef enum {
 #define EDGE_ERODE          1
 #define EDGE_MIN_VALID      16
 #define SUSAN_LCN_PROFILE_FRAC 0.05f  /// reference radius: outermost shell with rms above this fraction of the maximum
-#define SUSAN_LCN_MARGIN       1.2f   /// local window half-side as a multiple of the reference radius
+#define SUSAN_LCN_MARGIN       1.2f   /// 'local' default window half-side as a multiple of the reference radius
 #define SUSAN_LCN_NOREF_FRAC   0.5f   /// local window half-side as a fraction of the box when there is no reference
+#define SUSAN_LCC_MIN_VALID    0.25f  /// local_cc: least fraction of valid pixels in the window (else weight 1)
+#define SUSAN_LCC_MIN_HALF     4      /// local_cc: least window half-side (px); smaller windows give a noisy std
 #define CTF_ZERO_PHASE_GAP  0.78539816f  /// rad: CTF zeros are counted from the first one at least this far past gamma(0)
 #define CTF_WGT_MAX_REL     3.0f         /// per-tilt weight cap, times the median of the nonzero weights
 #define CTF_PH_OUTLIER_K    3.0f         /// per-tilt phase shift refitted at the series phase beyond this many robust sigmas

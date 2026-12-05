@@ -210,6 +210,7 @@ inline void write_manifest(const ArgsAli::Info&info,Particles&ptcls,Tomograms&to
                 info.off_type,info.off_x,info.off_y,info.off_z,info.off_s,info.dilate,info.dilate_radius);
         fprintf(fp,"\"cc_type\": %d, \"ctf_type\": %d, \"norm_type\": %d, \"pad_type\": %d, \"reduce\": \"%s\", ",
                 info.cc_type,info.ctf_type,info.norm_type,info.pad_type,(info.dense_reduce==DENSE_REDUCE_MEAN)?"mean":"max");
+        fprintf(fp,"\"local_ratio\": %.6g, \"local_cc\": %.6g, ",info.lcn_ratio,info.local_cc);
         fprintf(fp,"\"refs_file\": \"%s\", \"tomos_file\": \"%s\", \"ptcls_in\": \"%s\", \"pose\": \"R(ali_eu) @ R(table[ang])\"},\n",
                 info.refs_file,info.tomo_file,info.ptcls_in);
         fprintf(fp," \"tomogram\": {\"tomo_id\": %u, \"size_xyz\": [%d, %d, %d], \"apix\": %.6g, \"bin\": %d, \"apix_out\": %.6g, \"size_out_xyz\": [%d, %d, %d]},\n",

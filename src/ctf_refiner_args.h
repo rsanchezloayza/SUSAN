@@ -41,6 +41,7 @@ typedef struct {
     uint32 pad_size;
     uint32 pad_type;
     uint32 norm_type;
+    float  lcn_ratio;
     uint32 cc_type;
     float  def_range;
     float  def_step;
@@ -179,6 +180,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
     info.pad_size    = 0;
     info.pad_type    = PAD_GAUSSIAN;
     info.norm_type   = NO_NORM;
+    info.lcn_ratio   = SUSAN_LCN_MARGIN;
     info.cc_type     = CC_TYPE_CFSC_SUBSTACK;
     info.def_range   = 1000;
     info.def_step    = 100;
@@ -305,7 +307,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
                 info.pad_type = ArgParser::get_pad_type(optarg);
                 break;
             case NORM_TYPE:
-                info.norm_type = ArgParser::get_norm_type(optarg);
+                info.norm_type = ArgParser::get_norm_type(optarg,&info.lcn_ratio);
                 break;
             case CC_TYPE:
                 info.cc_type = ArgParser::get_cc_type(optarg);
@@ -425,7 +427,7 @@ inline void print_full(const Info&info,FILE*fp=stdout) {
     if( info.norm_type == ZERO_MEAN_1_STD )
         fprintf(fp,"\t\tSubstack normalization policy: Mean=0, Std=1.\n");
     if( info.norm_type == LOCAL_NORM )
-        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1).\n");
+        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1, window %.2f x reference radius).\n",info.lcn_ratio);
 
     if( info.cc_type == CC_TYPE_BASIC )
         fprintf(fp,"\t\tRefining using Cross-Correlation.\n");

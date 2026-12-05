@@ -153,7 +153,7 @@ inline void print(const Info&info,FILE*fp=stdout) {
     if( info.norm_type == ZERO_MEAN_1_STD )
         fprintf(stdout,"\t\tSubstack normalization policy: Mean=0, Std=1.\n");
     if( info.norm_type == LOCAL_NORM )
-        fprintf(stdout,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1).\n");
+        fprintf(stdout,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1, window half the box).\n");
 }
 
 

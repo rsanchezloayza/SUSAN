@@ -50,6 +50,8 @@ typedef struct {
     uint32 type;
     float  dilate;
     int    dilate_radius;
+    float  lcn_ratio;
+    float  local_cc;
     float  ssnr_F;
     float  ssnr_S;
     bool   ali_halves;
@@ -228,6 +230,8 @@ inline bool parse_args(Info&info,int ac,char** av) {
     info.type          = 3;
     info.dilate        = 0;
     info.dilate_radius = 0;
+    info.lcn_ratio     = SUSAN_LCN_MARGIN;
+    info.local_cc      = 0;
     info.ssnr_F        = 0;
     info.ssnr_S        = 0;
     info.ali_halves    = false;
@@ -281,6 +285,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
         BANDPASS,
         DILATE,
         DILATE_RAD,
+        LOCAL_CC,
         ROLLOFF_F,
         SYMMETRY,
         ALI_HALVES,
@@ -339,6 +344,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
         {"stats_groups",1, 0, STATS_GROUPS},
         {"dilate",      1, 0, DILATE    },
         {"dilate_radius",1,0, DILATE_RAD},
+        {"local_cc",    1, 0, LOCAL_CC  },
         {"type",        1, 0, TYPE      },
         {0, 0, 0, 0}
     };
@@ -388,7 +394,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
                 info.pad_type = ArgParser::get_pad_type(optarg);
                 break;
             case NORM_TYPE:
-                info.norm_type = ArgParser::get_norm_type(optarg);
+                info.norm_type = ArgParser::get_norm_type(optarg,&info.lcn_ratio);
                 break;
             case CTF_TYPE:
                 info.ctf_type = ArgParser::get_ali_ctf_type(optarg);
@@ -458,6 +464,9 @@ inline bool parse_args(Info&info,int ac,char** av) {
                 break;
             case DILATE_RAD:
                 info.dilate_radius = atoi(optarg);
+                break;
+            case LOCAL_CC:
+                info.local_cc = std::max(0.0f,(float)atof(optarg));
                 break;
             case TYPE:
                 info.type = atoi(optarg);
@@ -649,7 +658,7 @@ inline void print_full(const Info&info,FILE*fp) {
     if( info.norm_type == ZERO_MEAN_1_STD )
         fprintf(fp,"\t\tSubstack normalization policy: Mean=0, Std=1.\n");
     if( info.norm_type == LOCAL_NORM )
-        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1).\n");
+        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1, window %.2f x reference radius).\n",info.lcn_ratio);
     if( info.norm_type == GAT_RAW )
         fprintf(fp,"\t\tSubstack normalization policy: VST.\n");
     if( info.norm_type == GAT_NORMAL )
@@ -662,6 +671,9 @@ inline void print_full(const Info&info,FILE*fp) {
     }
     else
         fprintf(fp,"\t\tCC dilation: disabled.\n");
+
+    if( info.local_cc > 0 )
+        fprintf(fp,"\t\tLocal CC: CC maps weighted by s_k/s_loc (std window %.2f x reference radius, at least %d px).\n",info.local_cc,SUSAN_LCC_MIN_HALF);
 
     fprintf(fp,"\t\tPseudo-symmetry search: %s.\n",info.pseudo_sym);
     fprintf(fp,"\t\tCone search:    Range=%.3f, Step=%.3f.\n",info.cone_range,info.cone_step);

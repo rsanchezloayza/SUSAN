@@ -105,7 +105,7 @@ inline bool parse_args(Info&info,int ac,char** av) {
     info.box_size    = 200;
     info.halo        = 0;
     info.rec_mode    = REC_DFR;
-    info.radial_wgt  = RAD_WGT_CROWTHER;
+    info.radial_wgt  = RAD_WGT_RAMP;
     info.radial_lim  = 0;
     info.sirt_iter   = 0;
     info.fpix_min    = 0;
@@ -371,7 +371,7 @@ inline void print_full(const Info&info,FILE*fp) {
     if( info.norm_type == ZERO_MEAN_1_STD )
         fprintf(fp,"\t\tSubstack normalization policy: Mean=0, Std=1.\n");
     if( info.norm_type == LOCAL_NORM )
-        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1).\n");
+        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1, window half the box).\n");
 
     if( info.norm_output )
         fprintf(fp,"\t\tNormalizing output.\n");

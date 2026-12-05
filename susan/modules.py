@@ -61,6 +61,23 @@ def _get_gpu_str(list_gpus_ids):
     gpu_str = ','.join( str(num) for num in  list_gpus_ids )
     return gpu_str
 
+_NORM_TYPES = ('none', 'zero_mean', 'zero_mean_one_std', 'zero_mean_unit_var', 'poisson_raw', 'poisson_normal', 'local')
+
+def _check_norm_type(norm_type, ratio_ok):
+    name, _, ratio = str(norm_type).partition(':')
+    if name not in _NORM_TYPES or (ratio and name != 'local'):
+        raise ValueError('Invalid normalization type %s. Valid: %s%s' % (
+            norm_type, ', '.join(_NORM_TYPES), ' or local:<ratio>' if ratio_ok else ''))
+    if ratio:
+        if not ratio_ok:
+            raise ValueError("'local:<ratio>' needs a reference radius (Aligner, CtfRefiner); use 'local' here")
+        try:
+            r = float(ratio)
+        except ValueError:
+            r = 0
+        if not r > 0:
+            raise ValueError("'local:<ratio>': the ratio must be a positive number, got %s" % ratio)
+
 def _get_n_threads(list_gpus_ids, workers_per_gpu):
     if int(workers_per_gpu) != workers_per_gpu or workers_per_gpu < 1:
         raise ValueError('workers_per_gpu: an integer >= 1')
@@ -180,7 +197,9 @@ class Aligner(_BandpassFpix):
         estimated per projection) are experimental: only for stacks of
         detector counts or a linear scaling of them, not for dose-weighted,
         binned by averaging or interpolated stacks.
-        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).
+        ``'local'``: per-pixel zero mean / unit variance over a square window
+        of half-side 1.2 x the reference radius; ``'local:<ratio>'`` sets the
+        multiple (e.g. ``'local:0.75'``).  Half the box without a reference.
     ctf_correction : str
         CTF correction strategy.  One of ``'none'``, ``'phase_flip'``,
         ``'on_reference'``, ``'on_substack'``, ``'wiener_ssnr'``.
@@ -294,6 +313,18 @@ class Aligner(_BandpassFpix):
     dilate_radius : int
         Half-size, in pixels, of the neighbourhood of :attr:`dilate`.  ``0``
         uses ceil(2 sigma).  Default: ``0``.
+    local_cc : float
+        Local contrast weight on the CC maps (2D and 3D): each projection's
+        CC map is multiplied by s_k / s_loc, with s_loc the std of the
+        substack over a square window around each pixel (before any
+        normalization) and s_k its median over the projection.  The value is
+        the window half-side as a multiple of the reference radius (at least
+        4 px); ``0`` disables it.  Recommended: ``0.4``.  Damps the CC on
+        contaminants with high contrast in each projection (gold beads) and
+        keeps the particles next to them; contaminants that are faint per
+        projection are not affected.  z (dense output) barely changes.
+        Independent of :attr:`normalize_type` ``'local'`` (both can be used).
+        Default: ``0``.
     """
 
     def __init__(self):
@@ -327,7 +358,8 @@ class Aligner(_BandpassFpix):
         self.dense_bin         = 1
         self.dilate            = 0
         self.dilate_radius     = 0
-        
+        self.local_cc          = 0
+
     def set_angular_search(self, c_r=0, c_s=1, i_r=0, i_s=1):
         """Set the cone and in-plane angular search parameters.
 
@@ -409,8 +441,10 @@ class Aligner(_BandpassFpix):
         if not self.padding_type in ['zero','noise']:
             raise ValueError('Invalid padding type. Only "zero" or "noise" are valid')
         
-        if not self.normalize_type in ['none','zero_mean','zero_mean_one_std','zero_mean_unit_var','poisson_raw','poisson_normal','local']:
-            raise ValueError('Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid')
+        _check_norm_type(self.normalize_type, True)
+
+        if isinstance(self.local_cc, bool) or not float(self.local_cc) >= 0:
+            raise ValueError('local_cc: the window half-side as a multiple of the reference radius (0 disables; recommended 0.4)')
         
         if not self.ctf_correction in ['none','phase_flip','on_reference','on_substack','wiener_ssnr','cfsc']:
             raise ValueError('Invalid ctf correction type. Only "none", "phase_flip", "on_reference", "on_substack", "wiener_ssnr" or "cfsc" are valid')
@@ -536,6 +570,7 @@ class Aligner(_BandpassFpix):
         args = args + ' -type %d'          % self.dimensionality
         args = args + ' -dilate %f'        % self.dilate
         args = args + ' -dilate_radius %d' % self.dilate_radius
+        args = args + ' -local_cc %g'      % float(self.local_cc)
         args = args + ' -verbosity %d'     % self.verbosity
         return args
     
@@ -640,7 +675,7 @@ class Averager(_BandpassFpix):
         estimated per projection) are experimental: only for stacks of
         detector counts or a linear scaling of them, not for dose-weighted,
         binned by averaging or interpolated stacks.
-        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).
+        ``'local'``: per-pixel zero mean / unit variance over a square window of half-side half the box.
     weighting_type : str
         Particle weighting scheme.  One of ``'none'``, ``'particle'``,
         ``'projection'``, ``'3DCC'``, ``'2DCC'``.  Default: ``'none'``.
@@ -750,8 +785,7 @@ class Averager(_BandpassFpix):
         if self.splat_gain < 0:
             raise ValueError('Invalid splat gain. Must be 0 (disabled) or positive')
 
-        if not self.normalize_type in ['none','zero_mean','zero_mean_one_std','zero_mean_unit_var','poisson_raw','poisson_normal','local']:
-            raise ValueError('Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid')
+        _check_norm_type(self.normalize_type, False)
 
         if not self.weighting_type in ['none','particle','projection','3DCC','2DCC']:
             raise ValueError('Invalid weighting type. Only "none", "particle", "projection", "3DCC" or "2DCC" are valid')
@@ -916,7 +950,7 @@ class SubtomoRec(_BandpassFpix):
         Both trade high-frequency amplitude for less noise: for viewing and
         picking, not for averaging.  ``'none'``: no weight.  The high
         frequencies are set by :attr:`bandpass_fpix`.  Default:
-        ``'crowther'``.
+        ``'ramp'``.
     halo : int or str
         Extra pixels on each side of the crop.  ``'wbp'`` needs the crop to
         cover the projected box at every tilt (about ``(sqrt(2)-1)/2`` of the
@@ -946,7 +980,7 @@ class SubtomoRec(_BandpassFpix):
         estimated per projection) are experimental: only for stacks of
         detector counts or a linear scaling of them, not for dose-weighted,
         binned by averaging or interpolated stacks.
-        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).
+        ``'local'``: per-pixel zero mean / unit variance over a square window of half-side half the box.
     ctf_correction : str
         CTF correction applied during back-projection.  One of ``'none'``,
         ``'phase_flip'``, ``'wiener'``, ``'wiener_ssnr'``, ``'pre_wiener'``.
@@ -983,7 +1017,7 @@ class SubtomoRec(_BandpassFpix):
         self.list_gpus_ids     = [0]
         self.workers_per_gpu   = 1
         self.rec_mode          = 'dfr'
-        self.radial_wgt        = 'crowther'
+        self.radial_wgt        = 'ramp'
         self.halo              = 0
         self.bandpass_fpix     = _dt.bandpass(0,-1,2)
         self.extra_padding     = 0
@@ -1004,8 +1038,7 @@ class SubtomoRec(_BandpassFpix):
         if not self.padding_type in ['zero','noise']:
             raise ValueError('Invalid padding type. Only "zero" or "noise" are valid')
 
-        if not self.normalize_type in ['none','zero_mean','zero_mean_one_std','zero_mean_unit_var','poisson_raw','poisson_normal','local']:
-            raise ValueError('Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid')
+        _check_norm_type(self.normalize_type, False)
 
         if not self.ctf_correction in ['none','phase_flip','wiener','wiener_ssnr', 'pre_wiener']:
             raise ValueError('Invalid ctf correction type. Only "none", "phase_flip", "wiener", "pre_wiener" or "wiener_ssnr" are valid')
@@ -1164,7 +1197,7 @@ class CropProjection:
     normalize_type : str
         Per-patch normalisation.  One of ``'none'``, ``'zero_mean'``,
         ``'zero_mean_one_std'`` and ``'zero_mean_unit_var'``.
-        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).
+        ``'local'``: per-pixel zero mean / unit variance over a square window of half-side half the box.
         Default: ``'zero_mean_one_std'``.
     invert_contrast : bool
         Invert the sign of the cropped projections.  Default: ``False``.
@@ -1176,8 +1209,7 @@ class CropProjection:
         self.invert_contrast   = False
 
     def _validate(self):
-        if not self.normalize_type in ['none','zero_mean','zero_mean_one_std','zero_mean_unit_var','poisson_raw','poisson_normal','local']:
-            raise ValueError('Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid')
+        _check_norm_type(self.normalize_type, False)
 
     def get_args(self, out_dir, tomos_file, ptcls_in, box_size):
         """Build the command-line argument string for ``susan_crop_projections``.
@@ -1491,7 +1523,9 @@ class CtfRefiner(_BandpassFpix):
         estimated per projection) are experimental: only for stacks of
         detector counts or a linear scaling of them, not for dose-weighted,
         binned by averaging or interpolated stacks.
-        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).
+        ``'local'``: per-pixel zero mean / unit variance over a square window
+        of half-side 1.2 x the reference radius; ``'local:<ratio>'`` sets the
+        multiple (e.g. ``'local:0.75'``).  Half the box without a reference.
         Default: ``'zero_mean_one_std'``.
     cc_type : str
         Cross-correlation variant used for scoring: ``'basic'``, ``'cfsc'``
@@ -1644,8 +1678,7 @@ class CtfRefiner(_BandpassFpix):
         if not self.padding_type in ['zero','noise']:
             raise ValueError('Invalid padding type. Only "zero" or "noise" are valid')
         
-        if not self.normalize_type in ['none','zero_mean','zero_mean_one_std','zero_mean_unit_var','poisson_raw','poisson_normal','local']:
-            raise ValueError('Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid')
+        _check_norm_type(self.normalize_type, True)
         
         if not self.cc_type in ['basic','cfsc','cfsc_substack']:
             raise ValueError('Invalid cc type. Only "basic", "cfsc" or "cfsc_substack" are valid')

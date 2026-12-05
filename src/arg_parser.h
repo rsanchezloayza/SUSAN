@@ -95,8 +95,8 @@ namespace ArgParser {
             all_ok = false;
 
         if( !all_ok ) {
-            fprintf(stderr,"Invalid radial weight %s. Options are: none, ramp, crowther[:Y] or exact[:Y], optionally followed by ,sirt:N. Defaulting to crowther.\n",arg);
-            type = RAD_WGT_CROWTHER;
+            fprintf(stderr,"Invalid radial weight %s. Options are: none, ramp, crowther[:Y] or exact[:Y], optionally followed by ,sirt:N. Defaulting to ramp.\n",arg);
+            type = RAD_WGT_RAMP;
             lim  = 0;
             sirt = 0;
         }
@@ -144,9 +144,22 @@ namespace ArgParser {
         return type;
     }
 
-    NormalizationType_t get_norm_type(const char*arg) {
+    /// "local:<ratio>": local window half-side = ratio x reference radius (lcn_ratio, when given).
+    NormalizationType_t get_norm_type(const char*arg,float*lcn_ratio=NULL) {
         NormalizationType_t type = NO_NORM;
         bool all_ok = false;
+
+        if( strncmp(arg,"local:",6) == 0 ) {
+            char*end;
+            float r = strtof(arg+6,&end);
+            if( end == arg+6 || *end != 0 || !(r > 0) ) {
+                fprintf(stderr,"Invalid local window ratio in %s. Using %.2f.\n",arg,SUSAN_LCN_MARGIN);
+                r = SUSAN_LCN_MARGIN;
+            }
+            if( lcn_ratio != NULL )
+                *lcn_ratio = r;
+            return LOCAL_NORM;
+        }
 
         check_arg_and_set(type,all_ok,arg,"none"                 ,NO_NORM        );
         check_arg_and_set(type,all_ok,arg,"zero_mean"            ,ZERO_MEAN      );
@@ -157,7 +170,7 @@ namespace ArgParser {
         check_arg_and_set(type,all_ok,arg,"local"                ,LOCAL_NORM);
 
         if( !all_ok )
-            fprintf(stderr,"Invalid normalization type %s. Options are: none, zero_mean, zero_mean_one_std, zero_mean_unit_var, poisson_raw, poisson_normal and local. Defaulting to none.\n",arg);
+            fprintf(stderr,"Invalid normalization type %s. Options are: none, zero_mean, zero_mean_one_std, zero_mean_unit_var, poisson_raw, poisson_normal, local and local:<ratio>. Defaulting to none.\n",arg);
 
         return type;
     }

@@ -715,7 +715,7 @@ public:
         p_refs = in_p_refs;
         R = in_R;
 
-        ss_cropper.init(N,info->norm_type,pad_type);
+        ss_cropper.init(N,info->norm_type,pad_type,info->lcn_ratio);
     }
 
     void setup_working_data(float*stack,const ProjStats*proj_stats,ParticlesSubset*ptcls,Tomogram*tomo) {

@@ -509,6 +509,14 @@ public:
         stream.sync();
     }
 
+    /// Local contrast weight (local_cc) of the unpadded n x n substack, on the real-space CC maps.
+    void apply_local_cc(GPU::GArrSingle&p_wgt,int n,int half_pad,int k,GPU::Stream&stream) {
+        int3 ss = make_int3(N,N,k);
+        dim3 blk = GPU::get_block_size_2D();
+        dim3 grd = GPU::calc_grid_size(blk,N,N,k);
+        GpuKernels::multiply_unpadded<<<grd,blk,0,stream.strm>>>(prj_r.ptr,p_wgt.ptr,n,half_pad,ss);
+    }
+
     void scale(float scale,int k,GPU::Stream&stream) {
         int3 ss = make_int3(N,N,k);
         dim3 blk = GPU::get_block_size_2D();

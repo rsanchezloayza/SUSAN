@@ -349,7 +349,7 @@ inline void print_full(const Info&info,FILE*fp) {
     if( info.norm_type == ZERO_MEAN_1_STD )
         fprintf(fp,"\t\tSubstack normalization policy: Mean=0, Std=1.\n");
     if( info.norm_type == LOCAL_NORM )
-        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1).\n");
+        fprintf(fp,"\t\tSubstack normalization policy: Local (per-pixel Mean=0, Std=1, window half the box).\n");
 
     fprintf(fp,"\t\tSymmetry type: %s.\n",info.sym);
     if( !info.norm_output )

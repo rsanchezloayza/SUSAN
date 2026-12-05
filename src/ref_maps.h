@@ -180,7 +180,7 @@ private:
 
 /// Prints the local normalization radii (A), once.
 inline void print_local_radii(const std::vector<float>&radii) {
-    printf("    Local normalization reference radius (A):");
+    printf("    Local window reference radius (A):");
     for(size_t r=0;r<radii.size();r++)
         printf(" %.1f",radii[r]);
     printf("\n");
