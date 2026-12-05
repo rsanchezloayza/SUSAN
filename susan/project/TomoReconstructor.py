@@ -99,7 +99,7 @@ class TomoReconstructor:
         self.subtomorec    = _ssa_modules.SubtomoRec()
         self.subtomorec.verbosity        = 0
         self.subtomorec.rec_mode         = 'wbp'
-        self.subtomorec.radial_wgt       = 'sirt:5'
+        self.subtomorec.radial_wgt       = 'ramp'
         self.subtomorec.halo             = 'auto'
         self.subtomorec.extra_padding    = 32
         self.subtomorec.ctf_correction   = 'phase_flip'
