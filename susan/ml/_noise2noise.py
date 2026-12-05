@@ -28,29 +28,28 @@ import torch.nn.functional as _F
 # Private backbone builders
 
 
-def _make_convnet(n_feat: int, depth: int) -> _nn.ModuleList:
+def _conv_block(in_ch: int, out_ch: int, bias_free: bool, norm: bool = True) -> _nn.Sequential:
+    """3x3x3 convolution and ReLU; without bias_free, a bias and an affine InstanceNorm (when norm)."""
+    if bias_free:
+        return _nn.Sequential(_nn.Conv3d(in_ch, out_ch, 3, padding=1, bias=False), _nn.ReLU(inplace=True))
+    layers = [_nn.Conv3d(in_ch, out_ch, 3, padding=1)]
+    if norm:
+        layers.append(_nn.InstanceNorm3d(out_ch, affine=True))
+    return _nn.Sequential(*layers, _nn.ReLU(inplace=True))
+
+
+def _make_convnet(n_feat: int, depth: int, bias_free: bool = True) -> _nn.ModuleList:
     """Build ConvNet backbone blocks (single-channel input)."""
-    blocks = [_nn.Sequential(
-        _nn.Conv3d(1, n_feat, 3, padding=1),
-        _nn.ReLU(inplace=True),
-    )]
+    blocks = [_conv_block(1, n_feat, bias_free, norm=False)]
     for _ in range(depth - 2):
-        blocks.append(_nn.Sequential(
-            _nn.Conv3d(n_feat, n_feat, 3, padding=1),
-            _nn.InstanceNorm3d(n_feat, affine=True),
-            _nn.ReLU(inplace=True),
-        ))
+        blocks.append(_conv_block(n_feat, n_feat, bias_free))
     return blocks
-
-
-def _make_unet(n_feat: int, levels: int) -> '_UNet3d':
-    return _UNet3d(n_feat, levels)
 
 
 class _UNet3d(_nn.Module):
     """Encoder-decoder with skip connections.  Single-channel input."""
 
-    def __init__(self, n_feat: int, levels: int):
+    def __init__(self, n_feat: int, levels: int, bias_free: bool = True):
         super().__init__()
         self.levels = levels
 
@@ -60,21 +59,13 @@ class _UNet3d(_nn.Module):
         in_ch = 1
         for l in range(levels):
             out_ch = n_feat * (2 ** l)
-            self.enc.append(_nn.Sequential(
-                _nn.Conv3d(in_ch, out_ch, 3, padding=1),
-                _nn.InstanceNorm3d(out_ch, affine=True),
-                _nn.ReLU(inplace=True),
-            ))
+            self.enc.append(_conv_block(in_ch, out_ch, bias_free))
             self.pool.append(_nn.MaxPool3d(2))
             enc_ch.append(out_ch)
             in_ch = out_ch
 
         bot_ch = n_feat * (2 ** levels)
-        self.bottleneck = _nn.Sequential(
-            _nn.Conv3d(in_ch, bot_ch, 3, padding=1),
-            _nn.InstanceNorm3d(bot_ch, affine=True),
-            _nn.ReLU(inplace=True),
-        )
+        self.bottleneck = _conv_block(in_ch, bot_ch, bias_free)
         in_ch = bot_ch
 
         self.up  = _nn.ModuleList()
@@ -84,11 +75,7 @@ class _UNet3d(_nn.Module):
             out_ch  = n_feat * (2 ** l)
             self.up.append(_nn.Upsample(scale_factor=2, mode='trilinear',
                                         align_corners=False))
-            self.dec.append(_nn.Sequential(
-                _nn.Conv3d(in_ch + skip_ch, out_ch, 3, padding=1),
-                _nn.InstanceNorm3d(out_ch, affine=True),
-                _nn.ReLU(inplace=True),
-            ))
+            self.dec.append(_conv_block(in_ch + skip_ch, out_ch, bias_free))
             in_ch = out_ch
 
         self.out_feat = in_ch
@@ -136,10 +123,15 @@ class Noise2Noise(_nn.Module):
         Feature channels (base channels for UNet).  Default: ``32``.
     gpus : list of int
         CUDA device indices.  Default: ``[0]``.
+    bias_free : bool
+        No additive constants (convolutions without bias, no normalization layers), as Mohan et al. (ICLR
+        2020): the network is homogeneous, ``f(a*y) = a*f(y)`` for ``a > 0``, and locally linear,
+        ``f(y) = J(y) y``, which generalizes across noise levels.  ``False``: biases and affine InstanceNorm
+        (models saved before this option load as ``False``).  Default: ``True``.
     """
 
     def __init__(self, arch: str = 'convnet', depth: int = 6,
-                 n_feat: int = 32, gpus: list = [0]):
+                 n_feat: int = 32, gpus: list = [0], bias_free: bool = True):
         super().__init__()
 
         assert arch in ('convnet', 'unet'), "arch must be 'convnet' or 'unet'"
@@ -151,10 +143,11 @@ class Noise2Noise(_nn.Module):
         self.depth  = depth
         self.n_feat = n_feat
         self.gpus   = list(gpus)
+        self.bias_free = bool(bias_free)
         self.devices = [_torch.device(f'cuda:{i}') for i in self.gpus]
 
         if arch == 'convnet':
-            blocks  = _make_convnet(n_feat, depth)
+            blocks  = _make_convnet(n_feat, depth, self.bias_free)
             n_blocks = len(blocks)
             n_parts  = len(self.devices)
             splits   = _torch.linspace(0, n_blocks, n_parts + 1, dtype=_torch.int32)
@@ -171,12 +164,12 @@ class Noise2Noise(_nn.Module):
             self._unet = None
 
         else:  # unet — keep on devices[0]; no multi-GPU split
-            self._unet = _UNet3d(n_feat, depth).to(self.devices[0])
+            self._unet = _UNet3d(n_feat, depth, self.bias_free).to(self.devices[0])
             self._splits = None
             self.parts = _nn.ModuleList()
             out_feat   = self._unet.out_feat
 
-        self.head = _nn.Conv3d(out_feat, 1, 3, padding=1).to(self.devices[-1])
+        self.head = _nn.Conv3d(out_feat, 1, 3, padding=1, bias=not self.bias_free).to(self.devices[-1])
 
     # ---------------------------------------------------------------- devices
 
@@ -249,6 +242,7 @@ class Noise2Noise(_nn.Module):
             'arch':       self.arch,
             'depth':      self.depth,
             'n_feat':     self.n_feat,
+            'bias_free':  self.bias_free,
             'state_dict': _canonical_state(self.state_dict()),
         }, path)
 
@@ -262,6 +256,7 @@ class Noise2Noise(_nn.Module):
             depth  = int(ckpt['depth']),
             n_feat = int(ckpt['n_feat']),
             gpus   = gpus,
+            bias_free = bool(ckpt.get('bias_free', False)),
         )
         model.load_state_dict(model._split_state(_canonical_state(ckpt['state_dict'])))
         return model

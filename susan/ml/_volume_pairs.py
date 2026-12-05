@@ -86,6 +86,27 @@ def _perturb_eulers(eu: _np.ndarray, sigma_deg: float) -> _np.ndarray:
     return _rotm_to_euZYZ(dR @ R, out=_np.empty((n, 3), R.dtype)).reshape(eu.shape)
 
 
+def _ratio_schedule(ratios, n: int) -> _np.ndarray:
+    """Length-n schedule cycling through *ratios* (each in (0, 0.5]), shuffled."""
+    arr = _np.atleast_1d(_np.asarray(0.5 if ratios is None else ratios, dtype=float))
+    if arr.size == 0 or _np.any(arr <= 0.0) or _np.any(arr > 0.5):
+        raise ValueError("ratios must be in (0, 0.5]")
+    sched = _np.resize(arr, n)
+    _np.random.shuffle(sched)
+    return sched
+
+
+def _split_halves(ptcls, use: _np.ndarray, ratio: float):
+    """half_id 1 for a fraction *ratio* of the particles in *use* within each (class, tomogram) group
+    (stochastic rounding), 2 for the rest; particles outside *use* keep half_id 0."""
+    ptcls.half_id[:] = 0
+    for g in ptcls._tomo_class_groups():
+        g = _np.random.permutation(g[use[g]])
+        n1 = int(_np.floor(ratio * g.size + _np.random.rand()))
+        ptcls.half_id[g[:n1]] = 1
+        ptcls.half_id[g[n1:]] = 2
+
+
 def _sigma_schedule(sigma, n: int) -> _np.ndarray:
     """Build a per-entry sequence of perturbation sigmas (degrees).
 
@@ -137,8 +158,10 @@ class VolumePairs():
     signal but has statistically independent noise realisations — the
     ideal N2N training condition.
 
-    The Averager already returns zero-mean, unit-std maps, so no further
-    normalisation is applied here.
+    :meth:`populate` reconstructs without the Averager's per-map
+    normalisation and scales both maps of a pair by one scalar (the
+    zero-mean, unit-std scale of the full map), so the pair keeps the same
+    signal amplitude when the two halves differ in size.
 
     Attributes
     ----------
@@ -463,14 +486,23 @@ class VolumePairs():
 
     def populate(self, avgr, ptcls, tomo_filename: str,
                  num_entries: int = None,
-                 sigma_ang_3D=0.0, sigma_ang_2D=0.0, sigma_def=0.0):
+                 sigma_ang_3D=0.0, sigma_ang_2D=0.0, sigma_def=0.0,
+                 ratios=None):
         """Fill the buffer by re-randomising half-set assignments and running the Averager.
 
-        Each iteration re-randomises the ``half_id`` array in *ptcls*, saves
-        a temporary particles file, runs the Averager to produce a pair of
-        half-maps, and stores the cropped pair in the buffer.  The loop
-        repeats until the buffer is full or *num_entries* new pairs have been
-        added.
+        Each iteration re-assigns the ``half_id`` array in *ptcls* at random
+        (within each class and tomogram; particles with ``half_id`` 0 stay
+        excluded), saves a temporary particles file, runs the Averager to
+        produce a pair of half-maps, and stores the cropped pair in the
+        buffer.  The loop repeats until the buffer is full or *num_entries*
+        new pairs have been added.
+
+        The Averager runs with ``normalize_output = False``; both maps of a
+        pair are divided by the std (over the box) of their particle-weighted
+        mean ``r*vol1 + (1-r)*vol2``, after removing its mean: the scale of the
+        full map, the same for every ratio.  With the ``'wiener_ssnr'`` CTF
+        correction the SSNR term is added per projection, so both halves carry
+        the same expected signal whatever their sizes.
 
         When *sigma_ang_3D* or *sigma_ang_2D* is non-zero, the orientations of
         the **half-1** particles are perturbed by an independent isotropic small
@@ -518,6 +550,14 @@ class VolumePairs():
             the astigmatism is preserved.  Models defocus-estimation error,
             which degrades CTF correction.  Scalar or ``(lo, hi)`` range, same
             semantics as *sigma_ang_3D*.  ``0.0`` disables it.  Default: ``0.0``.
+        ratios : float or sequence of float, optional
+            Fraction ``r`` in ``(0, 0.5]`` of the particles in half 1 (slot 0);
+            half 2 (slot 1) gets the rest, ``1 - r``.  A sequence is cycled over
+            the entries of this call (shuffled), e.g. ``(1/2, 1/3, 1/4, 1/8)``,
+            so the network sees inputs from ``r`` to ``1 - r`` of the
+            particles (with ``r = 1/8``, about the noise of the full map in
+            slot 1).  With a perturbation, half 1 (the smaller) is perturbed.
+            ``None``: ``0.5``.  Default: ``None``.
 
         Raises
         ------
@@ -566,19 +606,23 @@ class VolumePairs():
         sched_3D  = _sigma_schedule(sigma_ang_3D, limit)
         sched_2D  = _sigma_schedule(sigma_ang_2D, limit)
         sched_def = _sigma_schedule(sigma_def,    limit)
+        sched_r   = _ratio_schedule(ratios,       limit)
         perturb   = bool(_np.any(sched_3D  > 0.0) or
                          _np.any(sched_2D  > 0.0) or
                          _np.any(sched_def > 0.0))
 
         half_id      = _np.copy(ptcls.half_id)
+        use          = half_id > 0
         ali_eu0      = _np.copy(ptcls.ali_eu) if perturb else None
         prj_eu0      = _np.copy(ptcls.prj_eu) if perturb else None
         def_U0       = _np.copy(ptcls.def_U)  if perturb else None
         def_V0       = _np.copy(ptcls.def_V)  if perturb else None
         verbosity    = avgr.verbosity
         rec_halfmaps = avgr.rec_halfsets
-        avgr.verbosity    = 0
-        avgr.rec_halfsets = True
+        norm_output  = avgr.normalize_output
+        avgr.verbosity        = 0
+        avgr.rec_halfsets     = True
+        avgr.normalize_output = False
 
         try:
             for count in range(limit):
@@ -589,7 +633,8 @@ class VolumePairs():
                     ptcls.prj_eu[:] = prj_eu0
                     ptcls.def_U[:]  = def_U0
                     ptcls.def_V[:]  = def_V0
-                ptcls.halfsets_randomize(balanced=False)
+                r = float(sched_r[count])
+                _split_halves(ptcls, use, r)
                 if perturb:
                     sel = ptcls.half_id == 1
                     if sched_3D[count] > 0.0:
@@ -611,7 +656,9 @@ class VolumePairs():
                                  f'{self.tmp_base}.ptclsraw', self.box_size)
                 vol1 = -_susan.read(f'{self.tmp_base}_class001_half1.mrc')
                 vol2 = -_susan.read(f'{self.tmp_base}_class001_half2.mrc')
-                self.push(vol1, vol2)
+                full = r * vol1 + (1.0 - r) * vol2
+                m, sd = float(full.mean()), float(full.std())
+                self.push((vol1 - m) / sd, (vol2 - m) / sd)
         finally:
             ptcls.half_id[:]  = half_id
             if perturb:
@@ -619,5 +666,6 @@ class VolumePairs():
                 ptcls.prj_eu[:] = prj_eu0
                 ptcls.def_U[:]  = def_U0
                 ptcls.def_V[:]  = def_V0
-            avgr.verbosity    = verbosity
-            avgr.rec_halfsets = rec_halfmaps
+            avgr.verbosity        = verbosity
+            avgr.rec_halfsets     = rec_halfmaps
+            avgr.normalize_output = norm_output
