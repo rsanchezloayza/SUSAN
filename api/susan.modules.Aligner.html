@@ -552,7 +552,9 @@ and std of the projection’s valid pixels) or <code class="docutils literal not
 estimated per projection) are experimental: only for stacks of
 detector counts or a linear scaling of them, not for dose-weighted,
 binned by averaging or interpolated stacks.
-<code class="docutils literal notranslate"><span class="pre">'local'</span></code>: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</p>
+<code class="docutils literal notranslate"><span class="pre">'local'</span></code>: per-pixel zero mean / unit variance over a square window
+of half-side 1.2 x the reference radius; <code class="docutils literal notranslate"><span class="pre">'local:&lt;ratio&gt;'</span></code> sets the
+multiple (e.g. <code class="docutils literal notranslate"><span class="pre">'local:0.75'</span></code>).  Half the box without a reference.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>
@@ -806,6 +808,27 @@ uses ceil(2 sigma).  Default: <code class="docutils literal notranslate"><span c
 </dl>
 </dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="susan.modules.Aligner.local_cc">
+<span class="sig-name descname"><span class="pre">local_cc</span></span><a class="headerlink" href="#susan.modules.Aligner.local_cc" title="Link to this definition">¶</a></dt>
+<dd><p>Local contrast weight on the CC maps (2D and 3D): each projection’s
+CC map is multiplied by s_k / s_loc, with s_loc the std of the
+substack over a square window around each pixel (before any
+normalization) and s_k its median over the projection.  The value is
+the window half-side as a multiple of the reference radius (at least
+4 px); <code class="docutils literal notranslate"><span class="pre">0</span></code> disables it.  Recommended: <code class="docutils literal notranslate"><span class="pre">0.4</span></code>.  Damps the CC on
+contaminants with high contrast in each projection (gold beads) and
+keeps the particles next to them; contaminants that are faint per
+projection are not affected.  z (dense output) barely changes.
+Independent of <a class="reference internal" href="#susan.modules.Aligner.normalize_type" title="susan.modules.Aligner.normalize_type"><code class="xref py py-attr docutils literal notranslate"><span class="pre">normalize_type</span></code></a> <code class="docutils literal notranslate"><span class="pre">'local'</span></code> (both can be used).
+Default: <code class="docutils literal notranslate"><span class="pre">0</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>float</p>
+</dd>
+</dl>
+</dd></dl>
+
 <p class="rubric">Methods</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.modules.Aligner.set_angular_search">
@@ -1015,6 +1038,7 @@ of the output files (<code class="docutils literal notranslate"><span class="pre
 <li><a class="reference internal" href="#susan.modules.Aligner.dense_bin"><code class="docutils literal notranslate"><span class="pre">Aligner.dense_bin</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.dilate"><code class="docutils literal notranslate"><span class="pre">Aligner.dilate</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.dilate_radius"><code class="docutils literal notranslate"><span class="pre">Aligner.dilate_radius</span></code></a></li>
+<li><a class="reference internal" href="#susan.modules.Aligner.local_cc"><code class="docutils literal notranslate"><span class="pre">Aligner.local_cc</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.set_angular_search"><code class="docutils literal notranslate"><span class="pre">Aligner.set_angular_search()</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.set_offset_search"><code class="docutils literal notranslate"><span class="pre">Aligner.set_offset_search()</span></code></a></li>
 <li><a class="reference internal" href="#susan.modules.Aligner.get_args"><code class="docutils literal notranslate"><span class="pre">Aligner.get_args()</span></code></a></li>

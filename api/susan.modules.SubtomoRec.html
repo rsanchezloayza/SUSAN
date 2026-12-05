@@ -387,7 +387,7 @@ over the box Fourier pixels (<code class="docutils literal notranslate"><span cl
 Both trade high-frequency amplitude for less noise: for viewing and
 picking, not for averaging.  <code class="docutils literal notranslate"><span class="pre">'none'</span></code>: no weight.  The high
 frequencies are set by <a class="reference internal" href="#susan.modules.SubtomoRec.bandpass_fpix" title="susan.modules.SubtomoRec.bandpass_fpix"><code class="xref py py-attr docutils literal notranslate"><span class="pre">bandpass_fpix</span></code></a>.  Default:
-<code class="docutils literal notranslate"><span class="pre">'crowther'</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">'ramp'</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>
@@ -462,7 +462,7 @@ and std of the projection’s valid pixels) or <code class="docutils literal not
 estimated per projection) are experimental: only for stacks of
 detector counts or a linear scaling of them, not for dose-weighted,
 binned by averaging or interpolated stacks.
-<code class="docutils literal notranslate"><span class="pre">'local'</span></code>: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</p>
+<code class="docutils literal notranslate"><span class="pre">'local'</span></code>: per-pixel zero mean / unit variance over a square window of half-side half the box.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>

@@ -363,6 +363,23 @@
     <span class="n">gpu_str</span> <span class="o">=</span> <span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span> <span class="nb">str</span><span class="p">(</span><span class="n">num</span><span class="p">)</span> <span class="k">for</span> <span class="n">num</span> <span class="ow">in</span>  <span class="n">list_gpus_ids</span> <span class="p">)</span>
     <span class="k">return</span> <span class="n">gpu_str</span>
 
+<span class="n">_NORM_TYPES</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'none'</span><span class="p">,</span> <span class="s1">'zero_mean'</span><span class="p">,</span> <span class="s1">'zero_mean_one_std'</span><span class="p">,</span> <span class="s1">'zero_mean_unit_var'</span><span class="p">,</span> <span class="s1">'poisson_raw'</span><span class="p">,</span> <span class="s1">'poisson_normal'</span><span class="p">,</span> <span class="s1">'local'</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_check_norm_type</span><span class="p">(</span><span class="n">norm_type</span><span class="p">,</span> <span class="n">ratio_ok</span><span class="p">):</span>
+    <span class="n">name</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">ratio</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">norm_type</span><span class="p">)</span><span class="o">.</span><span class="n">partition</span><span class="p">(</span><span class="s1">':'</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_NORM_TYPES</span> <span class="ow">or</span> <span class="p">(</span><span class="n">ratio</span> <span class="ow">and</span> <span class="n">name</span> <span class="o">!=</span> <span class="s1">'local'</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid normalization type </span><span class="si">%s</span><span class="s1">. Valid: </span><span class="si">%s%s</span><span class="s1">'</span> <span class="o">%</span> <span class="p">(</span>
+            <span class="n">norm_type</span><span class="p">,</span> <span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_NORM_TYPES</span><span class="p">),</span> <span class="s1">' or local:&lt;ratio&gt;'</span> <span class="k">if</span> <span class="n">ratio_ok</span> <span class="k">else</span> <span class="s1">''</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">ratio</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">ratio_ok</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"'local:&lt;ratio&gt;' needs a reference radius (Aligner, CtfRefiner); use 'local' here"</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">r</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">ratio</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+            <span class="n">r</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">r</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"'local:&lt;ratio&gt;': the ratio must be a positive number, got </span><span class="si">%s</span><span class="s2">"</span> <span class="o">%</span> <span class="n">ratio</span><span class="p">)</span>
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_n_threads</span><span class="p">(</span><span class="n">list_gpus_ids</span><span class="p">,</span> <span class="n">workers_per_gpu</span><span class="p">):</span>
     <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">workers_per_gpu</span><span class="p">)</span> <span class="o">!=</span> <span class="n">workers_per_gpu</span> <span class="ow">or</span> <span class="n">workers_per_gpu</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'workers_per_gpu: an integer &gt;= 1'</span><span class="p">)</span>
@@ -484,7 +501,9 @@
 <span class="sd">        estimated per projection) are experimental: only for stacks of</span>
 <span class="sd">        detector counts or a linear scaling of them, not for dose-weighted,</span>
 <span class="sd">        binned by averaging or interpolated stacks.</span>
-<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</span>
+<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a square window</span>
+<span class="sd">        of half-side 1.2 x the reference radius; ``'local:&lt;ratio&gt;'`` sets the</span>
+<span class="sd">        multiple (e.g. ``'local:0.75'``).  Half the box without a reference.</span>
 <span class="sd">    ctf_correction : str</span>
 <span class="sd">        CTF correction strategy.  One of ``'none'``, ``'phase_flip'``,</span>
 <span class="sd">        ``'on_reference'``, ``'on_substack'``, ``'wiener_ssnr'``.</span>
@@ -598,6 +617,18 @@
 <span class="sd">    dilate_radius : int</span>
 <span class="sd">        Half-size, in pixels, of the neighbourhood of :attr:`dilate`.  ``0``</span>
 <span class="sd">        uses ceil(2 sigma).  Default: ``0``.</span>
+<span class="sd">    local_cc : float</span>
+<span class="sd">        Local contrast weight on the CC maps (2D and 3D): each projection's</span>
+<span class="sd">        CC map is multiplied by s_k / s_loc, with s_loc the std of the</span>
+<span class="sd">        substack over a square window around each pixel (before any</span>
+<span class="sd">        normalization) and s_k its median over the projection.  The value is</span>
+<span class="sd">        the window half-side as a multiple of the reference radius (at least</span>
+<span class="sd">        4 px); ``0`` disables it.  Recommended: ``0.4``.  Damps the CC on</span>
+<span class="sd">        contaminants with high contrast in each projection (gold beads) and</span>
+<span class="sd">        keeps the particles next to them; contaminants that are faint per</span>
+<span class="sd">        projection are not affected.  z (dense output) barely changes.</span>
+<span class="sd">        Independent of :attr:`normalize_type` ``'local'`` (both can be used).</span>
+<span class="sd">        Default: ``0``.</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -631,7 +662,8 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">dense_bin</span>         <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dilate</span>            <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dilate_radius</span>     <span class="o">=</span> <span class="mi">0</span>
-        
+        <span class="bp">self</span><span class="o">.</span><span class="n">local_cc</span>          <span class="o">=</span> <span class="mi">0</span>
+
 <div class="viewcode-block" id="Aligner.set_angular_search">
 <a class="viewcode-back" href="../../api/susan.modules.Aligner.html#susan.modules.Aligner.set_angular_search">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_angular_search</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c_r</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">c_s</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">i_r</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">i_s</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
@@ -719,8 +751,10 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">padding_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'zero'</span><span class="p">,</span><span class="s1">'noise'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid padding type. Only "zero" or "noise" are valid'</span><span class="p">)</span>
         
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'zero_mean'</span><span class="p">,</span><span class="s1">'zero_mean_one_std'</span><span class="p">,</span><span class="s1">'zero_mean_unit_var'</span><span class="p">,</span><span class="s1">'poisson_raw'</span><span class="p">,</span><span class="s1">'poisson_normal'</span><span class="p">,</span><span class="s1">'local'</span><span class="p">]:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid'</span><span class="p">)</span>
+        <span class="n">_check_norm_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">local_cc</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">local_cc</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'local_cc: the window half-side as a multiple of the reference radius (0 disables; recommended 0.4)'</span><span class="p">)</span>
         
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">ctf_correction</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'phase_flip'</span><span class="p">,</span><span class="s1">'on_reference'</span><span class="p">,</span><span class="s1">'on_substack'</span><span class="p">,</span><span class="s1">'wiener_ssnr'</span><span class="p">,</span><span class="s1">'cfsc'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid ctf correction type. Only "none", "phase_flip", "on_reference", "on_substack", "wiener_ssnr" or "cfsc" are valid'</span><span class="p">)</span>
@@ -848,6 +882,7 @@
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -type </span><span class="si">%d</span><span class="s1">'</span>          <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">dimensionality</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -dilate </span><span class="si">%f</span><span class="s1">'</span>        <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">dilate</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -dilate_radius </span><span class="si">%d</span><span class="s1">'</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">dilate_radius</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -local_cc </span><span class="si">%g</span><span class="s1">'</span>      <span class="o">%</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">local_cc</span><span class="p">)</span>
         <span class="n">args</span> <span class="o">=</span> <span class="n">args</span> <span class="o">+</span> <span class="s1">' -verbosity </span><span class="si">%d</span><span class="s1">'</span>     <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">verbosity</span>
         <span class="k">return</span> <span class="n">args</span></div>
 
@@ -962,7 +997,7 @@
 <span class="sd">        estimated per projection) are experimental: only for stacks of</span>
 <span class="sd">        detector counts or a linear scaling of them, not for dose-weighted,</span>
 <span class="sd">        binned by averaging or interpolated stacks.</span>
-<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</span>
+<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a square window of half-side half the box.</span>
 <span class="sd">    weighting_type : str</span>
 <span class="sd">        Particle weighting scheme.  One of ``'none'``, ``'particle'``,</span>
 <span class="sd">        ``'projection'``, ``'3DCC'``, ``'2DCC'``.  Default: ``'none'``.</span>
@@ -1072,8 +1107,7 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">splat_gain</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid splat gain. Must be 0 (disabled) or positive'</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'zero_mean'</span><span class="p">,</span><span class="s1">'zero_mean_one_std'</span><span class="p">,</span><span class="s1">'zero_mean_unit_var'</span><span class="p">,</span><span class="s1">'poisson_raw'</span><span class="p">,</span><span class="s1">'poisson_normal'</span><span class="p">,</span><span class="s1">'local'</span><span class="p">]:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid'</span><span class="p">)</span>
+        <span class="n">_check_norm_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">weighting_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'particle'</span><span class="p">,</span><span class="s1">'projection'</span><span class="p">,</span><span class="s1">'3DCC'</span><span class="p">,</span><span class="s1">'2DCC'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid weighting type. Only "none", "particle", "projection", "3DCC" or "2DCC" are valid'</span><span class="p">)</span>
@@ -1250,7 +1284,7 @@
 <span class="sd">        Both trade high-frequency amplitude for less noise: for viewing and</span>
 <span class="sd">        picking, not for averaging.  ``'none'``: no weight.  The high</span>
 <span class="sd">        frequencies are set by :attr:`bandpass_fpix`.  Default:</span>
-<span class="sd">        ``'crowther'``.</span>
+<span class="sd">        ``'ramp'``.</span>
 <span class="sd">    halo : int or str</span>
 <span class="sd">        Extra pixels on each side of the crop.  ``'wbp'`` needs the crop to</span>
 <span class="sd">        cover the projected box at every tilt (about ``(sqrt(2)-1)/2`` of the</span>
@@ -1280,7 +1314,7 @@
 <span class="sd">        estimated per projection) are experimental: only for stacks of</span>
 <span class="sd">        detector counts or a linear scaling of them, not for dose-weighted,</span>
 <span class="sd">        binned by averaging or interpolated stacks.</span>
-<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</span>
+<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a square window of half-side half the box.</span>
 <span class="sd">    ctf_correction : str</span>
 <span class="sd">        CTF correction applied during back-projection.  One of ``'none'``,</span>
 <span class="sd">        ``'phase_flip'``, ``'wiener'``, ``'wiener_ssnr'``, ``'pre_wiener'``.</span>
@@ -1317,7 +1351,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">list_gpus_ids</span>     <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">workers_per_gpu</span>   <span class="o">=</span> <span class="mi">1</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">rec_mode</span>          <span class="o">=</span> <span class="s1">'dfr'</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span>        <span class="o">=</span> <span class="s1">'crowther'</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">radial_wgt</span>        <span class="o">=</span> <span class="s1">'ramp'</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">halo</span>              <span class="o">=</span> <span class="mi">0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">bandpass_fpix</span>     <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">bandpass</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">extra_padding</span>     <span class="o">=</span> <span class="mi">0</span>
@@ -1338,8 +1372,7 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">padding_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'zero'</span><span class="p">,</span><span class="s1">'noise'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid padding type. Only "zero" or "noise" are valid'</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'zero_mean'</span><span class="p">,</span><span class="s1">'zero_mean_one_std'</span><span class="p">,</span><span class="s1">'zero_mean_unit_var'</span><span class="p">,</span><span class="s1">'poisson_raw'</span><span class="p">,</span><span class="s1">'poisson_normal'</span><span class="p">,</span><span class="s1">'local'</span><span class="p">]:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid'</span><span class="p">)</span>
+        <span class="n">_check_norm_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">ctf_correction</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'phase_flip'</span><span class="p">,</span><span class="s1">'wiener'</span><span class="p">,</span><span class="s1">'wiener_ssnr'</span><span class="p">,</span> <span class="s1">'pre_wiener'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid ctf correction type. Only "none", "phase_flip", "wiener", "pre_wiener" or "wiener_ssnr" are valid'</span><span class="p">)</span>
@@ -1507,7 +1540,7 @@
 <span class="sd">    normalize_type : str</span>
 <span class="sd">        Per-patch normalisation.  One of ``'none'``, ``'zero_mean'``,</span>
 <span class="sd">        ``'zero_mean_one_std'`` and ``'zero_mean_unit_var'``.</span>
-<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</span>
+<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a square window of half-side half the box.</span>
 <span class="sd">        Default: ``'zero_mean_one_std'``.</span>
 <span class="sd">    invert_contrast : bool</span>
 <span class="sd">        Invert the sign of the cropped projections.  Default: ``False``.</span>
@@ -1519,8 +1552,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">invert_contrast</span>   <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_validate</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'zero_mean'</span><span class="p">,</span><span class="s1">'zero_mean_one_std'</span><span class="p">,</span><span class="s1">'zero_mean_unit_var'</span><span class="p">,</span><span class="s1">'poisson_raw'</span><span class="p">,</span><span class="s1">'poisson_normal'</span><span class="p">,</span><span class="s1">'local'</span><span class="p">]:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid'</span><span class="p">)</span>
+        <span class="n">_check_norm_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
 
 <div class="viewcode-block" id="CropProjection.get_args">
 <a class="viewcode-back" href="../../api/susan.modules.CropProjection.html#susan.modules.CropProjection.get_args">[docs]</a>
@@ -1852,7 +1884,9 @@
 <span class="sd">        estimated per projection) are experimental: only for stacks of</span>
 <span class="sd">        detector counts or a linear scaling of them, not for dose-weighted,</span>
 <span class="sd">        binned by averaging or interpolated stacks.</span>
-<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a window of the reference radius (plus a margin; half the box without a reference).</span>
+<span class="sd">        ``'local'``: per-pixel zero mean / unit variance over a square window</span>
+<span class="sd">        of half-side 1.2 x the reference radius; ``'local:&lt;ratio&gt;'`` sets the</span>
+<span class="sd">        multiple (e.g. ``'local:0.75'``).  Half the box without a reference.</span>
 <span class="sd">        Default: ``'zero_mean_one_std'``.</span>
 <span class="sd">    cc_type : str</span>
 <span class="sd">        Cross-correlation variant used for scoring: ``'basic'``, ``'cfsc'``</span>
@@ -2008,8 +2042,7 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">padding_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'zero'</span><span class="p">,</span><span class="s1">'noise'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid padding type. Only "zero" or "noise" are valid'</span><span class="p">)</span>
         
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'none'</span><span class="p">,</span><span class="s1">'zero_mean'</span><span class="p">,</span><span class="s1">'zero_mean_one_std'</span><span class="p">,</span><span class="s1">'zero_mean_unit_var'</span><span class="p">,</span><span class="s1">'poisson_raw'</span><span class="p">,</span><span class="s1">'poisson_normal'</span><span class="p">,</span><span class="s1">'local'</span><span class="p">]:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid normalization type. Only "none", "zero_mean", "zero_mean_one_std", "zero_mean_unit_var", "poisson_raw", "poisson_normal" or "local" are valid'</span><span class="p">)</span>
+        <span class="n">_check_norm_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">normalize_type</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
         
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">cc_type</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'basic'</span><span class="p">,</span><span class="s1">'cfsc'</span><span class="p">,</span><span class="s1">'cfsc_substack'</span><span class="p">]:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Invalid cc type. Only "basic", "cfsc" or "cfsc_substack" are valid'</span><span class="p">)</span>

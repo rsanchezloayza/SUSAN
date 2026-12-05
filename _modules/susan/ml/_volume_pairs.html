@@ -388,6 +388,27 @@
     <span class="k">return</span> <span class="n">_rotm_to_euZYZ</span><span class="p">(</span><span class="n">dR</span> <span class="o">@</span> <span class="n">R</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">_np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">R</span><span class="o">.</span><span class="n">dtype</span><span class="p">))</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">eu</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_ratio_schedule</span><span class="p">(</span><span class="n">ratios</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Length-n schedule cycling through *ratios* (each in (0, 0.5]), shuffled."""</span>
+    <span class="n">arr</span> <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">atleast_1d</span><span class="p">(</span><span class="n">_np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="mf">0.5</span> <span class="k">if</span> <span class="n">ratios</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">ratios</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">arr</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">_np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">arr</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">arr</span> <span class="o">&gt;</span> <span class="mf">0.5</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"ratios must be in (0, 0.5]"</span><span class="p">)</span>
+    <span class="n">sched</span> <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="n">arr</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span>
+    <span class="n">_np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">shuffle</span><span class="p">(</span><span class="n">sched</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">sched</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_split_halves</span><span class="p">(</span><span class="n">ptcls</span><span class="p">,</span> <span class="n">use</span><span class="p">:</span> <span class="n">_np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">ratio</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""half_id 1 for a fraction *ratio* of the particles in *use* within each (class, tomogram) group</span>
+<span class="sd">    (stochastic rounding), 2 for the rest; particles outside *use* keep half_id 0."""</span>
+    <span class="n">ptcls</span><span class="o">.</span><span class="n">half_id</span><span class="p">[:]</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">ptcls</span><span class="o">.</span><span class="n">_tomo_class_groups</span><span class="p">():</span>
+        <span class="n">g</span> <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">permutation</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="n">use</span><span class="p">[</span><span class="n">g</span><span class="p">]])</span>
+        <span class="n">n1</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">_np</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">ratio</span> <span class="o">*</span> <span class="n">g</span><span class="o">.</span><span class="n">size</span> <span class="o">+</span> <span class="n">_np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">rand</span><span class="p">()))</span>
+        <span class="n">ptcls</span><span class="o">.</span><span class="n">half_id</span><span class="p">[</span><span class="n">g</span><span class="p">[:</span><span class="n">n1</span><span class="p">]]</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="n">ptcls</span><span class="o">.</span><span class="n">half_id</span><span class="p">[</span><span class="n">g</span><span class="p">[</span><span class="n">n1</span><span class="p">:]]</span> <span class="o">=</span> <span class="mi">2</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_sigma_schedule</span><span class="p">(</span><span class="n">sigma</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build a per-entry sequence of perturbation sigmas (degrees).</span>
 
@@ -441,8 +462,10 @@
 <span class="sd">    signal but has statistically independent noise realisations — the</span>
 <span class="sd">    ideal N2N training condition.</span>
 
-<span class="sd">    The Averager already returns zero-mean, unit-std maps, so no further</span>
-<span class="sd">    normalisation is applied here.</span>
+<span class="sd">    :meth:`populate` reconstructs without the Averager's per-map</span>
+<span class="sd">    normalisation and scales both maps of a pair by one scalar (the</span>
+<span class="sd">    zero-mean, unit-std scale of the full map), so the pair keeps the same</span>
+<span class="sd">    signal amplitude when the two halves differ in size.</span>
 
 <span class="sd">    Attributes</span>
 <span class="sd">    ----------</span>
@@ -787,14 +810,23 @@
 <a class="viewcode-back" href="../../../api/susan.ml.VolumePairs.html#susan.ml.VolumePairs.populate">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">populate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">avgr</span><span class="p">,</span> <span class="n">ptcls</span><span class="p">,</span> <span class="n">tomo_filename</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
                  <span class="n">num_entries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-                 <span class="n">sigma_ang_3D</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">sigma_ang_2D</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">sigma_def</span><span class="o">=</span><span class="mf">0.0</span><span class="p">):</span>
+                 <span class="n">sigma_ang_3D</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">sigma_ang_2D</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">sigma_def</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+                 <span class="n">ratios</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Fill the buffer by re-randomising half-set assignments and running the Averager.</span>
 
-<span class="sd">        Each iteration re-randomises the ``half_id`` array in *ptcls*, saves</span>
-<span class="sd">        a temporary particles file, runs the Averager to produce a pair of</span>
-<span class="sd">        half-maps, and stores the cropped pair in the buffer.  The loop</span>
-<span class="sd">        repeats until the buffer is full or *num_entries* new pairs have been</span>
-<span class="sd">        added.</span>
+<span class="sd">        Each iteration re-assigns the ``half_id`` array in *ptcls* at random</span>
+<span class="sd">        (within each class and tomogram; particles with ``half_id`` 0 stay</span>
+<span class="sd">        excluded), saves a temporary particles file, runs the Averager to</span>
+<span class="sd">        produce a pair of half-maps, and stores the cropped pair in the</span>
+<span class="sd">        buffer.  The loop repeats until the buffer is full or *num_entries*</span>
+<span class="sd">        new pairs have been added.</span>
+
+<span class="sd">        The Averager runs with ``normalize_output = False``; both maps of a</span>
+<span class="sd">        pair are divided by the std (over the box) of their particle-weighted</span>
+<span class="sd">        mean ``r*vol1 + (1-r)*vol2``, after removing its mean: the scale of the</span>
+<span class="sd">        full map, the same for every ratio.  With the ``'wiener_ssnr'`` CTF</span>
+<span class="sd">        correction the SSNR term is added per projection, so both halves carry</span>
+<span class="sd">        the same expected signal whatever their sizes.</span>
 
 <span class="sd">        When *sigma_ang_3D* or *sigma_ang_2D* is non-zero, the orientations of</span>
 <span class="sd">        the **half-1** particles are perturbed by an independent isotropic small</span>
@@ -842,6 +874,14 @@
 <span class="sd">            the astigmatism is preserved.  Models defocus-estimation error,</span>
 <span class="sd">            which degrades CTF correction.  Scalar or ``(lo, hi)`` range, same</span>
 <span class="sd">            semantics as *sigma_ang_3D*.  ``0.0`` disables it.  Default: ``0.0``.</span>
+<span class="sd">        ratios : float or sequence of float, optional</span>
+<span class="sd">            Fraction ``r`` in ``(0, 0.5]`` of the particles in half 1 (slot 0);</span>
+<span class="sd">            half 2 (slot 1) gets the rest, ``1 - r``.  A sequence is cycled over</span>
+<span class="sd">            the entries of this call (shuffled), e.g. ``(1/2, 1/3, 1/4, 1/8)``,</span>
+<span class="sd">            so the network sees inputs from ``r`` to ``1 - r`` of the</span>
+<span class="sd">            particles (with ``r = 1/8``, about the noise of the full map in</span>
+<span class="sd">            slot 1).  With a perturbation, half 1 (the smaller) is perturbed.</span>
+<span class="sd">            ``None``: ``0.5``.  Default: ``None``.</span>
 
 <span class="sd">        Raises</span>
 <span class="sd">        ------</span>
@@ -890,19 +930,23 @@
         <span class="n">sched_3D</span>  <span class="o">=</span> <span class="n">_sigma_schedule</span><span class="p">(</span><span class="n">sigma_ang_3D</span><span class="p">,</span> <span class="n">limit</span><span class="p">)</span>
         <span class="n">sched_2D</span>  <span class="o">=</span> <span class="n">_sigma_schedule</span><span class="p">(</span><span class="n">sigma_ang_2D</span><span class="p">,</span> <span class="n">limit</span><span class="p">)</span>
         <span class="n">sched_def</span> <span class="o">=</span> <span class="n">_sigma_schedule</span><span class="p">(</span><span class="n">sigma_def</span><span class="p">,</span>    <span class="n">limit</span><span class="p">)</span>
+        <span class="n">sched_r</span>   <span class="o">=</span> <span class="n">_ratio_schedule</span><span class="p">(</span><span class="n">ratios</span><span class="p">,</span>       <span class="n">limit</span><span class="p">)</span>
         <span class="n">perturb</span>   <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">_np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">sched_3D</span>  <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span> <span class="ow">or</span>
                          <span class="n">_np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">sched_2D</span>  <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span> <span class="ow">or</span>
                          <span class="n">_np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">sched_def</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">))</span>
 
         <span class="n">half_id</span>      <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">ptcls</span><span class="o">.</span><span class="n">half_id</span><span class="p">)</span>
+        <span class="n">use</span>          <span class="o">=</span> <span class="n">half_id</span> <span class="o">&gt;</span> <span class="mi">0</span>
         <span class="n">ali_eu0</span>      <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">ptcls</span><span class="o">.</span><span class="n">ali_eu</span><span class="p">)</span> <span class="k">if</span> <span class="n">perturb</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="n">prj_eu0</span>      <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">ptcls</span><span class="o">.</span><span class="n">prj_eu</span><span class="p">)</span> <span class="k">if</span> <span class="n">perturb</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="n">def_U0</span>       <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">ptcls</span><span class="o">.</span><span class="n">def_U</span><span class="p">)</span>  <span class="k">if</span> <span class="n">perturb</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="n">def_V0</span>       <span class="o">=</span> <span class="n">_np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">ptcls</span><span class="o">.</span><span class="n">def_V</span><span class="p">)</span>  <span class="k">if</span> <span class="n">perturb</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="n">verbosity</span>    <span class="o">=</span> <span class="n">avgr</span><span class="o">.</span><span class="n">verbosity</span>
         <span class="n">rec_halfmaps</span> <span class="o">=</span> <span class="n">avgr</span><span class="o">.</span><span class="n">rec_halfsets</span>
-        <span class="n">avgr</span><span class="o">.</span><span class="n">verbosity</span>    <span class="o">=</span> <span class="mi">0</span>
-        <span class="n">avgr</span><span class="o">.</span><span class="n">rec_halfsets</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">norm_output</span>  <span class="o">=</span> <span class="n">avgr</span><span class="o">.</span><span class="n">normalize_output</span>
+        <span class="n">avgr</span><span class="o">.</span><span class="n">verbosity</span>        <span class="o">=</span> <span class="mi">0</span>
+        <span class="n">avgr</span><span class="o">.</span><span class="n">rec_halfsets</span>     <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">avgr</span><span class="o">.</span><span class="n">normalize_output</span> <span class="o">=</span> <span class="kc">False</span>
 
         <span class="k">try</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">count</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">limit</span><span class="p">):</span>
@@ -913,7 +957,8 @@
                     <span class="n">ptcls</span><span class="o">.</span><span class="n">prj_eu</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">prj_eu0</span>
                     <span class="n">ptcls</span><span class="o">.</span><span class="n">def_U</span><span class="p">[:]</span>  <span class="o">=</span> <span class="n">def_U0</span>
                     <span class="n">ptcls</span><span class="o">.</span><span class="n">def_V</span><span class="p">[:]</span>  <span class="o">=</span> <span class="n">def_V0</span>
-                <span class="n">ptcls</span><span class="o">.</span><span class="n">halfsets_randomize</span><span class="p">(</span><span class="n">balanced</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+                <span class="n">r</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">sched_r</span><span class="p">[</span><span class="n">count</span><span class="p">])</span>
+                <span class="n">_split_halves</span><span class="p">(</span><span class="n">ptcls</span><span class="p">,</span> <span class="n">use</span><span class="p">,</span> <span class="n">r</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">perturb</span><span class="p">:</span>
                     <span class="n">sel</span> <span class="o">=</span> <span class="n">ptcls</span><span class="o">.</span><span class="n">half_id</span> <span class="o">==</span> <span class="mi">1</span>
                     <span class="k">if</span> <span class="n">sched_3D</span><span class="p">[</span><span class="n">count</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">:</span>
@@ -935,7 +980,9 @@
                                  <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tmp_base</span><span class="si">}</span><span class="s1">.ptclsraw'</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">box_size</span><span class="p">)</span>
                 <span class="n">vol1</span> <span class="o">=</span> <span class="o">-</span><span class="n">_susan</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tmp_base</span><span class="si">}</span><span class="s1">_class001_half1.mrc'</span><span class="p">)</span>
                 <span class="n">vol2</span> <span class="o">=</span> <span class="o">-</span><span class="n">_susan</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tmp_base</span><span class="si">}</span><span class="s1">_class001_half2.mrc'</span><span class="p">)</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">push</span><span class="p">(</span><span class="n">vol1</span><span class="p">,</span> <span class="n">vol2</span><span class="p">)</span>
+                <span class="n">full</span> <span class="o">=</span> <span class="n">r</span> <span class="o">*</span> <span class="n">vol1</span> <span class="o">+</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">r</span><span class="p">)</span> <span class="o">*</span> <span class="n">vol2</span>
+                <span class="n">m</span><span class="p">,</span> <span class="n">sd</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">full</span><span class="o">.</span><span class="n">mean</span><span class="p">()),</span> <span class="nb">float</span><span class="p">(</span><span class="n">full</span><span class="o">.</span><span class="n">std</span><span class="p">())</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">push</span><span class="p">((</span><span class="n">vol1</span> <span class="o">-</span> <span class="n">m</span><span class="p">)</span> <span class="o">/</span> <span class="n">sd</span><span class="p">,</span> <span class="p">(</span><span class="n">vol2</span> <span class="o">-</span> <span class="n">m</span><span class="p">)</span> <span class="o">/</span> <span class="n">sd</span><span class="p">)</span>
         <span class="k">finally</span><span class="p">:</span>
             <span class="n">ptcls</span><span class="o">.</span><span class="n">half_id</span><span class="p">[:]</span>  <span class="o">=</span> <span class="n">half_id</span>
             <span class="k">if</span> <span class="n">perturb</span><span class="p">:</span>
@@ -943,8 +990,9 @@
                 <span class="n">ptcls</span><span class="o">.</span><span class="n">prj_eu</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">prj_eu0</span>
                 <span class="n">ptcls</span><span class="o">.</span><span class="n">def_U</span><span class="p">[:]</span>  <span class="o">=</span> <span class="n">def_U0</span>
                 <span class="n">ptcls</span><span class="o">.</span><span class="n">def_V</span><span class="p">[:]</span>  <span class="o">=</span> <span class="n">def_V0</span>
-            <span class="n">avgr</span><span class="o">.</span><span class="n">verbosity</span>    <span class="o">=</span> <span class="n">verbosity</span>
-            <span class="n">avgr</span><span class="o">.</span><span class="n">rec_halfsets</span> <span class="o">=</span> <span class="n">rec_halfmaps</span></div>
+            <span class="n">avgr</span><span class="o">.</span><span class="n">verbosity</span>        <span class="o">=</span> <span class="n">verbosity</span>
+            <span class="n">avgr</span><span class="o">.</span><span class="n">rec_halfsets</span>     <span class="o">=</span> <span class="n">rec_halfmaps</span>
+            <span class="n">avgr</span><span class="o">.</span><span class="n">normalize_output</span> <span class="o">=</span> <span class="n">norm_output</span></div>
 </div>
 
 </pre></div>

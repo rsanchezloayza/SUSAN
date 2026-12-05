@@ -322,8 +322,10 @@ subpackage and may change or be removed in a future release.</p>
 assignments, so each pair (half1, half2) shares the same underlying
 signal but has statistically independent noise realisations — the
 ideal N2N training condition.</p>
-<p>The Averager already returns zero-mean, unit-std maps, so no further
-normalisation is applied here.</p>
+<p><a class="reference internal" href="#susan.ml.VolumePairs.populate" title="susan.ml.VolumePairs.populate"><code class="xref py py-meth docutils literal notranslate"><span class="pre">populate()</span></code></a> reconstructs without the Averager’s per-map
+normalisation and scales both maps of a pair by one scalar (the
+zero-mean, unit-std scale of the full map), so the pair keeps the same
+signal amplitude when the two halves differ in size.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="susan.ml.VolumePairs.num_vol">
 <span class="sig-name descname"><span class="pre">num_vol</span></span><a class="headerlink" href="#susan.ml.VolumePairs.num_vol" title="Link to this definition">¶</a></dt>
@@ -496,13 +498,20 @@ pair is needed (e.g. for inference or a quick training run).</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="susan.ml.VolumePairs.populate">
-<span class="sig-name descname"><span class="pre">populate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">avgr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptcls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomo_filename</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_entries</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_ang_3D</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_ang_2D</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_def</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/ml/_volume_pairs.html#VolumePairs.populate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.ml.VolumePairs.populate" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">populate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">avgr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptcls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomo_filename</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_entries</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_ang_3D</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_ang_2D</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_def</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ratios</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/susan/ml/_volume_pairs.html#VolumePairs.populate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#susan.ml.VolumePairs.populate" title="Link to this definition">¶</a></dt>
 <dd><p>Fill the buffer by re-randomising half-set assignments and running the Averager.</p>
-<p>Each iteration re-randomises the <code class="docutils literal notranslate"><span class="pre">half_id</span></code> array in <em>ptcls</em>, saves
-a temporary particles file, runs the Averager to produce a pair of
-half-maps, and stores the cropped pair in the buffer.  The loop
-repeats until the buffer is full or <em>num_entries</em> new pairs have been
-added.</p>
+<p>Each iteration re-assigns the <code class="docutils literal notranslate"><span class="pre">half_id</span></code> array in <em>ptcls</em> at random
+(within each class and tomogram; particles with <code class="docutils literal notranslate"><span class="pre">half_id</span></code> 0 stay
+excluded), saves a temporary particles file, runs the Averager to
+produce a pair of half-maps, and stores the cropped pair in the
+buffer.  The loop repeats until the buffer is full or <em>num_entries</em>
+new pairs have been added.</p>
+<p>The Averager runs with <code class="docutils literal notranslate"><span class="pre">normalize_output</span> <span class="pre">=</span> <span class="pre">False</span></code>; both maps of a
+pair are divided by the std (over the box) of their particle-weighted
+mean <code class="docutils literal notranslate"><span class="pre">r*vol1</span> <span class="pre">+</span> <span class="pre">(1-r)*vol2</span></code>, after removing its mean: the scale of the
+full map, the same for every ratio.  With the <code class="docutils literal notranslate"><span class="pre">'wiener_ssnr'</span></code> CTF
+correction the SSNR term is added per projection, so both halves carry
+the same expected signal whatever their sizes.</p>
 <p>When <em>sigma_ang_3D</em> or <em>sigma_ang_2D</em> is non-zero, the orientations of
 the <strong>half-1</strong> particles are perturbed by an independent isotropic small
 rotation before reconstruction, so <code class="docutils literal notranslate"><span class="pre">vol1</span></code> (buffer slot 0) becomes a
@@ -541,6 +550,13 @@ is added to <code class="docutils literal notranslate"><span class="pre">def_U</
 the astigmatism is preserved.  Models defocus-estimation error,
 which degrades CTF correction.  Scalar or <code class="docutils literal notranslate"><span class="pre">(lo,</span> <span class="pre">hi)</span></code> range, same
 semantics as <em>sigma_ang_3D</em>.  <code class="docutils literal notranslate"><span class="pre">0.0</span></code> disables it.  Default: <code class="docutils literal notranslate"><span class="pre">0.0</span></code>.</p></li>
+<li><p><strong>ratios</strong> (<em>float</em><em> or </em><em>sequence</em><em> of </em><em>float</em><em>, </em><em>optional</em>) – Fraction <code class="docutils literal notranslate"><span class="pre">r</span></code> in <code class="docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">0.5]</span></code> of the particles in half 1 (slot 0);
+half 2 (slot 1) gets the rest, <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-</span> <span class="pre">r</span></code>.  A sequence is cycled over
+the entries of this call (shuffled), e.g. <code class="docutils literal notranslate"><span class="pre">(1/2,</span> <span class="pre">1/3,</span> <span class="pre">1/4,</span> <span class="pre">1/8)</span></code>,
+so the network sees inputs from <code class="docutils literal notranslate"><span class="pre">r</span></code> to <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-</span> <span class="pre">r</span></code> of the
+particles (with <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1/8</span></code>, about the noise of the full map in
+slot 1).  With a perturbation, half 1 (the smaller) is perturbed.
+<code class="docutils literal notranslate"><span class="pre">None</span></code>: <code class="docutils literal notranslate"><span class="pre">0.5</span></code>.  Default: <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>

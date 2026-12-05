@@ -331,6 +331,10 @@ For <code class="docutils literal notranslate"><span class="pre">'unet'</span></
 Default: <code class="docutils literal notranslate"><span class="pre">6</span></code>.</p></li>
 <li><p><strong>n_feat</strong> (<em>int</em>) – Feature channels (base channels for UNet).  Default: <code class="docutils literal notranslate"><span class="pre">32</span></code>.</p></li>
 <li><p><strong>gpus</strong> (<em>list</em><em> of </em><em>int</em>) – CUDA device indices.  Default: <code class="docutils literal notranslate"><span class="pre">[0]</span></code>.</p></li>
+<li><p><strong>bias_free</strong> (<em>bool</em>) – No additive constants (convolutions without bias, no normalization layers), as Mohan et al. (ICLR
+2020): the network is homogeneous, <code class="docutils literal notranslate"><span class="pre">f(a*y)</span> <span class="pre">=</span> <span class="pre">a*f(y)</span></code> for <code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>, and locally linear,
+<code class="docutils literal notranslate"><span class="pre">f(y)</span> <span class="pre">=</span> <span class="pre">J(y)</span> <span class="pre">y</span></code>, which generalizes across noise levels.  <code class="docutils literal notranslate"><span class="pre">False</span></code>: biases and affine InstanceNorm
+(models saved before this option load as <code class="docutils literal notranslate"><span class="pre">False</span></code>).  Default: <code class="docutils literal notranslate"><span class="pre">True</span></code>.</p></li>
 </ul>
 </dd>
 </dl>
