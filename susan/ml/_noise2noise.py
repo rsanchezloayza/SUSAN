@@ -18,6 +18,7 @@
 
 __all__ = ['Noise2Noise', 'Noise2NoiseTrainer']
 
+import copy  as _copy
 import numpy as _np
 import torch    as _torch
 import torch.nn as _nn
@@ -296,21 +297,36 @@ class Noise2NoiseTrainer:
     model : Noise2Noise
         Network to train.
     loss : str
-        ``'l2'`` (MSE) or ``'l1'`` (MAE).  Default: ``'l2'``.
+        ``'l1'`` (MAE) or ``'l2'`` (MSE).  Default: ``'l1'``.
     """
 
-    def __init__(self, model: Noise2Noise, loss: str = 'l2'):
+    def __init__(self, model: Noise2Noise, loss: str = 'l1'):
         assert loss in ('l1', 'l2'), "loss must be 'l1' or 'l2'"
         self.model = model
         self.loss  = loss
         self._optimizer = None
+        self.train_losses = []
+        self.val_losses   = []
+        self.best_epoch   = None
 
     # ----------------------------------------------------------- optimizer
 
-    def _get_optimizer(self, lr: float) -> _torch.optim.Adam:
-        if self._optimizer is None:
+    def _get_optimizer(self, lr: float, reset: bool = False) -> _torch.optim.Adam:
+        if reset or self._optimizer is None:
             self._optimizer = _torch.optim.Adam(self.model.parameters(), lr=lr)
+        else:
+            for g in self._optimizer.param_groups:
+                g['lr'] = lr
         return self._optimizer
+
+    def _pair_loss(self, h1: _torch.Tensor, h2: _torch.Tensor, directional: bool) -> _torch.Tensor:
+        h1 = _ensure_5d(h1).to(self.model.input_device())
+        h2 = _ensure_5d(h2).to(self.model.input_device())
+        dev_out = self.model.output_device()
+        loss = self._loss_fn(self.model(h1), h2.to(dev_out))
+        if not directional:
+            loss = (loss + self._loss_fn(self.model(h2), h1.to(dev_out))) / 2.0
+        return loss
 
     # ------------------------------------------------------------- loss fn
 
@@ -323,7 +339,8 @@ class Noise2NoiseTrainer:
 
     def train(self, vol_pairs, n_epochs: int = 10, lr: float = 1e-4,
               batch_size: int = 1, print_every: int = 10,
-              directional: bool = False):
+              directional: bool = False, val_pair=None, patience: int = None,
+              reset_optimizer: bool = False):
         """Train the network using Noise2Noise on half-map pairs.
 
         By default each sample ``(h1, h2)`` from *vol_pairs* contributes two
@@ -354,18 +371,41 @@ class Noise2NoiseTrainer:
         directional : bool
             When ``True``, train only ``slot 0 → slot 1`` (input → target)
             without the symmetric reverse term.  Default: ``False``.
+        val_pair : tuple of Tensor or list of them, optional
+            Held-out pair ``(h1, h2)`` (or a list of pairs: their mean loss), same format as the elements of
+            *vol_pairs*.  After each epoch the
+            loss of the training objective is evaluated on it (eval mode, no gradients).  The weights of the
+            epoch with the lowest validation loss are restored at the end of the call.  Default: ``None``.
+        patience : int, optional
+            Stop when the validation loss has not improved for this many consecutive epochs (``>= 1``).
+            Requires *val_pair*.  Default: ``None``.
+        reset_optimizer : bool
+            ``True``: start a new Adam optimizer.  ``False``: keep the Adam moments of previous calls and
+            only update the learning rate.  Default: ``False``.
 
         Returns
         -------
         list of float
-            Mean loss per epoch.
+            Mean loss per epoch.  Also stored in ``train_losses``; ``val_losses`` and ``best_epoch`` (1-based,
+            ``None`` without *val_pair*) are set as well.
         """
-        opt    = self._get_optimizer(lr)
+        if patience is not None:
+            if not val_pair:
+                raise ValueError('patience requires val_pair')
+            if int(patience) < 1:
+                raise ValueError('patience must be >= 1')
+
+        opt    = self._get_optimizer(lr, reset_optimizer)
         dev_in = self.model.input_device()
         dev_out= self.model.output_device()
 
         self.model.train()
         epoch_losses = []
+        self.train_losses = epoch_losses
+        self.val_losses   = []
+        self.best_epoch   = None
+        best_val   = float('inf')
+        best_state = None
 
         for epoch in range(n_epochs):
             running = 0.0
@@ -402,10 +442,31 @@ class Noise2NoiseTrainer:
             mean_loss = running / max(n_steps, 1)
             epoch_losses.append(mean_loss)
 
+            val_txt = ''
+            if val_pair:
+                self.model.eval()
+                with _torch.no_grad():
+                    vals = val_pair if isinstance(val_pair, list) else [val_pair]
+                    val = sum(self._pair_loss(a, b, directional).item() for a, b in vals) / len(vals)
+                self.model.train()
+                self.val_losses.append(val)
+                val_txt = f'  val = {val:.6f}'
+                if val < best_val:
+                    best_val = val
+                    self.best_epoch = epoch + 1
+                    best_state = _copy.deepcopy({k: v.detach().cpu().clone()
+                                                 for k, v in self.model.state_dict().items()})
+
             if print_every > 0 and (epoch + 1) % print_every == 0:
                 print(f'  epoch {epoch + 1:>{len(str(n_epochs))}}/{n_epochs}'
-                      f'  loss ({self.loss}) = {mean_loss:.6f}')
+                      f'  loss ({self.loss}) = {mean_loss:.6f}{val_txt}')
 
+            if patience is not None and epoch + 1 - self.best_epoch >= patience:
+                print(f'  early stop at epoch {epoch + 1} (best {self.best_epoch}, val loss {best_val:.6f})')
+                break
+
+        if best_state is not None:
+            self.model.load_state_dict(best_state)
         self.model.eval()
         return epoch_losses
 
@@ -517,6 +578,7 @@ class Noise2NoiseTrainer:
             'model_arch':  self.model.arch,
             'model_depth': self.model.depth,
             'model_feat':  self.model.n_feat,
+            'bias_free':   self.model.bias_free,
             'loss':        self.loss,
             'optimizer':   self._optimizer.state_dict() if self._optimizer else None,
         }, path)

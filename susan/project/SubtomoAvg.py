@@ -28,6 +28,7 @@ import susan.io      as _ssa_io
 import susan.utils   as _ssa_utils
 import susan.modules as _ssa_modules
 import susan.solvers as _ssa_solvers
+import susan.denoise as _ssa_denoise
 
 from susan.io.mrc import read     as _mrc_read
 from susan.io.mrc import write    as _mrc_write
@@ -840,7 +841,8 @@ class SubtomoAvg(SubtomoAvgCore):
     one before).  Iterations are given to the getters and paths as a number,
     ``'current'``, ``'previous'`` or a checkpoint name;
     :meth:`save_checkpoint` names an iteration and :meth:`restore` makes it
-    current again (the next iteration starts from it under a new number).
+    current again (the next iteration starts from it; the number it gets
+    depends on the project type, see :meth:`restore`).
     Individual pipeline steps (:meth:`run_estimation`,
     :meth:`select_particles`, :meth:`run_reconstruction`,
     :meth:`run_postprocessing`) can also be called directly.
@@ -1095,43 +1097,25 @@ class SubtomoAvg(SubtomoAvgCore):
        iteration.  Requires :attr:`aligner.halfsets_independ` to be
        ``True`` to take effect.  Default: ``False``.
 
-    .. attribute:: save_raw_map
+    .. attribute:: map_denoiser
+       :type: :class:`~susan.denoise.MapDenoiser` or None
+
+       Denoiser applied to the maps after the FSC of each iteration (see
+       :mod:`susan.denoise`; :class:`susan.ml.N2N` for Noise2Noise).  It keeps
+       raw copies (``map_classNNN.raw.mrc``, halves too); the FSC and the
+       returned resolution always come from the raw maps.  A plain callable
+       ``f(vol)`` or ``f(vol, ctx)`` is wrapped in
+       :class:`~susan.denoise.Function`.  Replaces ``map_filter``,
+       ``map_filter_fsc``, ``rho_v`` and ``save_raw_map`` (FOM:
+       ``susan.denoise.Spectral('sqrt_fsc')``; MACE: ``rho``).
+       Default: ``None``.
+
+    .. attribute:: halfsets_independ
        :type: bool
 
-       If ``True``, the unfiltered map produced by the averager is saved
-       alongside the final map as ``map_classNNN.raw.mrc`` before any
-       filter is applied.  Default: ``False``.
-
-    .. attribute:: map_filter
-       :type: callable or None
-
-       Optional post-reconstruction filter that does not use the FSC.
-       Signature: ``filter(vol) -> vol``.  Setting this clears
-       :attr:`map_filter_fsc`.  Default: ``None``.
-
-    .. attribute:: map_filter_fsc
-       :type: callable or None
-
-       Optional post-reconstruction filter that uses the FSC (e.g. FOM,
-       spectral Wiener).  Signature: ``filter(vol, fsc) -> vol``, where
-       *fsc* is the 1-D FSC array for that reference.  Setting this clears
-       :attr:`map_filter`.  Default: ``None``.
-
-    .. attribute:: rho_v
-       :type: float
-
-       MACE consensus weight for the volume.  Must be in ``(0, 1]``.
-
-       * ``1.0`` (default) — classical mode: if a filter is set it is
-         applied directly to ``V_data`` with no consensus.
-       * ``< 1.0`` — MACE mode: ``V_cons = ρ·V_data + (1−ρ)·V_prior``,
-         where ``V_prior`` is the filter output.  The residual
-         ``U_V = U_V + V_data − V_cons`` is saved as
-         ``map_classNNN.residual.mrc`` in the iteration directory and
-         loaded from the previous iteration to form the denoiser input
-         ``V_data + U_V``.  Setting ``rho_v < 1`` also forces
-         :attr:`save_raw_map` behaviour (``V_data`` is always saved as
-         ``map_classNNN.raw.mrc``).
+       Half-set independence of the current :attr:`iteration_type`: the
+       getter reads :attr:`ctf_refiner` for CTF iterations and
+       :attr:`aligner` otherwise; the setter writes both.
     """
 
     def __init__(self, prj_name, box_size=None, overwrite=False):
@@ -1155,10 +1139,7 @@ class SubtomoAvg(SubtomoAvgCore):
         self.reweight_classification   = False
 
         self.cross_halfmaps  = False
-        self.save_raw_map    = False
-        self._map_filter     = None
-        self._map_filter_fsc = None
-        self._rho_v          = 1.0
+        self._map_denoiser   = None
 
         self.mpi       = _dt.mpi_params('srun -n %d ', 1)
         self.verbosity = 1
@@ -1178,32 +1159,39 @@ class SubtomoAvg(SubtomoAvgCore):
         self.averager.bandpass.lowpass  = -1
 
     @property
-    def map_filter(self):
-        return self._map_filter
+    def map_denoiser(self):
+        return self._map_denoiser
 
-    @map_filter.setter
-    def map_filter(self, value):
-        self._map_filter     = value
-        self._map_filter_fsc = None
-
-    @property
-    def map_filter_fsc(self):
-        return self._map_filter_fsc
-
-    @map_filter_fsc.setter
-    def map_filter_fsc(self, value):
-        self._map_filter_fsc = value
-        self._map_filter     = None
+    @map_denoiser.setter
+    def map_denoiser(self, value):
+        if value is None or isinstance(value, _ssa_denoise.MapDenoiser):
+            self._map_denoiser = value
+        elif callable(value):
+            self._map_denoiser = _ssa_denoise.Function(value)
+        else:
+            raise TypeError('map_denoiser must be None, a susan.denoise.MapDenoiser or a callable')
 
     @property
-    def rho_v(self):
-        return self._rho_v
+    def halfsets_independ(self):
+        if self._validate_iteration_type() == 'ctf':
+            return bool(self.ctf_refiner.halfsets_independ)
+        return bool(self.aligner.halfsets_independ)
 
-    @rho_v.setter
-    def rho_v(self, value):
-        if not (0.0 < value <= 1.0):
-            raise ValueError('rho_v must be in (0, 1]  (got %g)' % value)
-        self._rho_v = value
+    @halfsets_independ.setter
+    def halfsets_independ(self, value):
+        self.aligner.halfsets_independ     = bool(value)
+        self.ctf_refiner.halfsets_independ = bool(value)
+
+    def _removed(name):
+        def _fail(self, value=None):
+            raise AttributeError("SubtomoAvg.%s was removed: use map_denoiser (susan.denoise)" % name)
+        return property(_fail, _fail)
+
+    map_filter     = _removed('map_filter')
+    map_filter_fsc = _removed('map_filter_fsc')
+    rho_v          = _removed('rho_v')
+    save_raw_map   = _removed('save_raw_map')
+    del _removed
 
     # ------------------------------------------------------------------
     # Iteration presets
@@ -1902,7 +1890,11 @@ class SubtomoAvg(SubtomoAvgCore):
         return self._run(int(ite), int(ite) - 1, label)
 
     def run(self, label=None) -> float | _np.ndarray:
-        """Run the next iteration (the highest number run so far plus one) from :attr:`current`.
+        """Run the next iteration from :attr:`current`.
+
+        The number is the highest one run so far plus one, so an iteration run
+        after :meth:`restore` never reuses a number.  (:class:`SubtomoAvgRolling`
+        uses :attr:`current` plus one instead and replaces the old one.)
 
         Parameters
         ----------
@@ -1942,6 +1934,8 @@ class SubtomoAvg(SubtomoAvgCore):
         for _, sv in solvers:
             if sv is not None:
                 sv.last_summary = None
+        if self.map_denoiser is not None:
+            self.map_denoiser.last_summary = None
         self._fsc_last = None
 
         start_time = _ssa_utils.time_now()
@@ -1964,6 +1958,8 @@ class SubtomoAvg(SubtomoAvgCore):
             entry['label'] = str(label)
         entry['dur'] = round(elapsed.total_seconds(), 1)
         sums = {k: sv.last_summary for k, sv in solvers if sv is not None and sv.last_summary is not None}
+        if self.map_denoiser is not None and self.map_denoiser.last_summary is not None:
+            sums['denoiser'] = self.map_denoiser.last_summary
         if sums:
             entry['sum'] = sums
         for e in st['history']:
@@ -2013,7 +2009,17 @@ class SubtomoAvg(SubtomoAvgCore):
         return {}
 
     def restore(self, name=None):
-        """Make a checkpoint the current iteration; the next one starts from it under a new number.
+        """Make a checkpoint the current iteration; the next one starts from it.
+
+        The number of that next iteration depends on the project type.
+        :class:`SubtomoAvg` keeps every iteration folder, so it gets a new
+        number (the highest run so far plus one).  :class:`SubtomoAvgRolling`
+        keeps no folders for the old branch, so it reruns ``current + 1`` and
+        replaces it: its history entry is marked ``replaced``, the later
+        iterations of the old branch show as ``abandoned`` in :meth:`history`,
+        and the checkpoint of any iteration number that is rerun is deleted.
+        The project settings (aligner, averager, iteration type, ...) are not
+        restored; set them again before the next iteration.
 
         Parameters
         ----------
@@ -2162,8 +2168,7 @@ class SubtomoAvg(SubtomoAvgCore):
         refs.save(cur.reference)
 
     def run_postprocessing(self, cur, prv) -> float | _np.ndarray:
-        """Compute FSC-based resolution estimates and apply post-reconstruction
-        filtering (classical or MACE consensus).
+        """Compute FSC-based resolution estimates and run :attr:`map_denoiser`.
 
         Parameters
         ----------
@@ -2172,16 +2177,13 @@ class SubtomoAvg(SubtomoAvgCore):
         Returns
         -------
         float or numpy.ndarray
-            Estimated resolution in Fourier pixels.
+            Estimated resolution in Fourier pixels (from the raw half maps).
         """
         refs = _ssa_data.Reference(cur.reference)
         if refs.n_refs == 1:
             print('  [FSC Calculation] Start (1 reference):')
         else:
             print('  [FSC Calculation] Start (%d references):' % refs.n_refs)
-
-        active_filter = self.map_filter or self.map_filter_fsc
-        mace_active   = active_filter is not None and self.rho_v < 1.0
 
         rslt = _np.zeros(refs.n_refs)
         self._fsc_last = []
@@ -2194,38 +2196,10 @@ class SubtomoAvg(SubtomoAvgCore):
                   % (i + 1, fsc_rslt.res, fsc_rslt.fpix))
             rslt[i] = fsc_rslt.fpix
 
-            if active_filter is None and not self.save_raw_map:
-                continue
-
-            map_file  = refs.ref[i]
-            vol, apix = _mrc_read(map_file)
-            raw_file  = map_file.replace('.mrc', '.raw.mrc')
-
-            if mace_active:
-                # Always save V_data when MACE is on
-                _mrc_write(vol, raw_file, apix)
-                # Load U_V from previous iteration (zeros if it doesn't exist)
-                prv_res = (prv.ite_dir + 'map_class%03d.residual.mrc' % (i + 1)
-                           if prv.ite_dir else '')
-                U_V = (_mrc_read(prv_res)[0] if prv_res and _file_exists(prv_res)
-                       else _np.zeros_like(vol))
-                # Prior agent: filter receives V_data + U_V
-                V_noisy = vol + U_V
-                V_prior = (self.map_filter(V_noisy) if self.map_filter is not None
-                           else self.map_filter_fsc(V_noisy, fsc))
-                # Consensus and residual update
-                V_cons  = self.rho_v * vol + (1.0 - self.rho_v) * V_prior
-                U_new   = (U_V + vol - V_cons).astype(_np.float32)
-                _mrc_write(U_new,                  map_file.replace('.mrc', '.residual.mrc'), apix)
-                _mrc_write(V_cons.astype(_np.float32), map_file, apix)
-            else:
-                # Classical: optional raw save, then apply filter directly to V_data
-                if self.save_raw_map:
-                    _mrc_write(vol, raw_file, apix)
-                if active_filter is not None:
-                    V_out = (self.map_filter(vol) if self.map_filter is not None
-                             else self.map_filter_fsc(vol, fsc))
-                    _mrc_write(V_out.astype(_np.float32), map_file, apix)
+        if self.map_denoiser is not None:
+            print('  [Map denoiser] Start:')
+            self.map_denoiser(self, cur, prv)
+            print('  [Map denoiser] Done.')
 
         return rslt[0] if refs.n_refs == 1 else rslt
 
@@ -2244,15 +2218,20 @@ class SubtomoAvgRolling(SubtomoAvg):
     ``reference.refstxt`` pointing to the copy, relative or absolute as written).  ``project.json`` and ``fsc.npz``
     keep the record and the FSC of every iteration.  One project per box size and tomogram file.
 
-    Iterations run with :meth:`run` (or :meth:`run_iteration` with the next number).  Checkpoints: manual
-    (:meth:`save_checkpoint`), before an iteration of another type (the last of a type is kept) and every
-    :attr:`checkpoint_every` iterations.  :meth:`restore` makes a checkpoint current without copying: the next
-    iteration reads it, and there is no previous iteration until then.
+    Iterations run with :meth:`run` (or :meth:`run_iteration` with the next number), which is always
+    :attr:`current` plus one.  Checkpoints: manual (:meth:`save_checkpoint`), before an iteration of another type
+    (the last of a type is kept; see :attr:`checkpoint_type_change`) and every :attr:`checkpoint_every` iterations.
+    :meth:`restore` makes a checkpoint current without copying: the next iteration reads it, and there is no
+    previous iteration until then.  That iteration reruns the number that follows the checkpoint and replaces it
+    (see :meth:`restore`); a checkpoint of a rerun number is deleted, as it holds the replaced iteration.
 
     Attributes
     ----------
     checkpoint_every : int
         Automatic checkpoint every N iterations (by number), ``0`` off.  Default ``0``.
+    checkpoint_type_change : bool
+        Automatic checkpoint of the current iteration just before an iteration of another type (3D, 2D or CTF)
+        runs, unless that iteration already has a checkpoint.  Default ``True``.
     """
 
     _ROLLING = True
@@ -2260,18 +2239,27 @@ class SubtomoAvgRolling(SubtomoAvg):
     def __init__(self, prj_name, box_size=None, overwrite=False):
         super().__init__(prj_name, box_size, overwrite)
         self.checkpoint_every = 0
+        self.checkpoint_type_change = True
 
     def run_iteration(self, ite, label=None) -> float | _np.ndarray:
-        """Run iteration *ite*, which must be the next one (as :meth:`run`)."""
+        """Run iteration *ite*, which must be the next one (as :meth:`run`): :attr:`current` plus one."""
         if int(ite) != self._next_number():
             raise ValueError('Project %s is rolling: the next iteration is %d, not %d (use run()).'
                              % (self.prj_name, self._next_number(), ite))
         return self._run(int(ite), self.current, label)
 
+    def _next_number(self) -> int:
+        """:attr:`current` plus one.  After :meth:`restore` this reruns the number that follows the checkpoint: the
+        old entry of that number is marked ``replaced`` and later iterations of the old branch stay in the history
+        as abandoned (a rolling project keeps no folders for them anyway)."""
+        return int(self._state()['current'][0]) + 1
+
     def _target_dir(self, n) -> str:
         return _SLOTS[1] if self._prj['current'][1] == _SLOTS[0] else _SLOTS[0]
 
     def _before_run(self, n, type_name):
+        if not self.checkpoint_type_change:
+            return
         st = self._prj
         c, d = st['current']
         e = self._entry(c)
@@ -2279,8 +2267,19 @@ class SubtomoAvgRolling(SubtomoAvg):
                 and not any(k['ite'] == c for k in st['checkpoints'].values()):
             self._checkpoint(None, 'type')
 
+    def _drop_replaced_checkpoints(self, n):
+        """Delete the checkpoints of iteration n: n was just rerun, so they hold the replaced one."""
+        st = self._prj
+        for k in [k for k, c in st['checkpoints'].items() if int(c['ite']) == n]:
+            dst = self._file(_CKPT_PREFIX + k)
+            if _file_exists(dst):
+                _shutil.rmtree(dst)
+            del st['checkpoints'][k]
+            _warnings.warn('Checkpoint %r held the replaced iteration %d: deleted.' % (k, n), stacklevel=3)
+
     def _after_run(self, n, cur):
         st = self._prj
+        self._drop_replaced_checkpoints(n)
         stats = st.setdefault('stats', {})
         for kind, use, files in (('2d', self.use_2d_stats, (_ssa_io.ali_stats.path(cur.ptcl_rslt),)),
                                  ('ctf', self.use_ctf_stats, (_ssa_io.ctf_stats.path(cur.ptcl_rslt),

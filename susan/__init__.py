@@ -22,6 +22,7 @@ from . import utils
 from . import modules
 from . import project
 from . import solvers
+from . import denoise
 
 try:
     from . import ml

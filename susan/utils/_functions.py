@@ -472,12 +472,14 @@ def fsc_sharpen(v, fsc, apix, bfactor, fom='rosenthal',
 
 
 def fsc_sharpen_filter(apix, bfactor, **kwargs):
-    """Build a ``map_filter_fsc`` callable that applies :func:`fsc_sharpen`.
+    """Build a map denoiser function that applies :func:`fsc_sharpen`.
 
-    The returned function has signature ``filter(vol, fsc) -> vol``, matching
-    :attr:`SubtomoAvg.map_filter_fsc <susan.project.SubtomoAvg.SubtomoAvg>`, so
-    it plugs directly into the post-processing hook — the project passes the
-    per-reference FSC in automatically each iteration.
+    The returned function has signature ``filter(vol, ctx) -> vol``; *ctx* is the
+    :class:`~susan.denoise.MapContext` of the volume (its ``fsc`` is used) or the
+    FSC array itself.  Assigned to :attr:`SubtomoAvg.map_denoiser
+    <susan.project.SubtomoAvg.SubtomoAvg>` it is wrapped in
+    :class:`~susan.denoise.Function`, and the project passes the per-reference FSC
+    of the raw half maps each iteration.
 
     Parameters
     ----------
@@ -492,13 +494,15 @@ def fsc_sharpen_filter(apix, bfactor, **kwargs):
     Returns
     -------
     callable
-        ``lambda vol, fsc: fsc_sharpen(vol, fsc, apix, bfactor, **kwargs)``.
+        ``filter(vol, ctx) -> fsc_sharpen(vol, ctx.fsc, apix, bfactor, **kwargs)``.
 
     Examples
     --------
-    >>> sta.map_filter_fsc = fsc_sharpen_filter(sta.pix_size, bfactor=-120)
+    >>> sta.map_denoiser = fsc_sharpen_filter(sta.pix_size, bfactor=-120)
     """
-    return lambda vol, fsc: fsc_sharpen(vol, fsc, apix, bfactor, **kwargs)
+    def _filter(vol, ctx):
+        return fsc_sharpen(vol, getattr(ctx, 'fsc', ctx), apix, bfactor, **kwargs)
+    return _filter
 
 
 def null_map(vol, mask, kind='rot90', seed=None):

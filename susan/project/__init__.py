@@ -19,21 +19,18 @@
 from . import STA
 from . import Extractor
 from . import SubtomoAvg
-from . import SubtomoAvgN2N
 from . import diagnostics
 from . import DenseReporter
 from . import TomoReconstructor
 from .STA import *
 from .Extractor import *
 from .SubtomoAvg import SubtomoAvgBase, SubtomoAvgCore, SubtomoAvg, SubtomoAvgMonitor, SubtomoAvgRolling
-from .SubtomoAvgN2N import SubtomoAvgN2N
 from .DenseReporter import DenseReporter
 from .TomoReconstructor import TomoReconstructor
 
 __all__ = [
     'STA', 'Manager',
     'SubtomoAvg', 'SubtomoAvgBase', 'SubtomoAvgCore', 'SubtomoAvgMonitor', 'SubtomoAvgRolling',
-    'SubtomoAvgN2N',
     'SubtomogramGenerator', 'ProjectionExtractor',
     'diagnostics', 'DenseReporter', 'TomoReconstructor',
 ]

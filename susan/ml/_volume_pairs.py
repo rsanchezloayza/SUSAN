@@ -18,6 +18,9 @@
 
 __all__ = ['VolumePairs']
 
+import glob as _glob
+import os   as _os
+
 import numpy as _np
 import torch  as _torch
 
@@ -105,6 +108,31 @@ def _split_halves(ptcls, use: _np.ndarray, ratio: float):
         n1 = int(_np.floor(ratio * g.size + _np.random.rand()))
         ptcls.half_id[g[:n1]] = 1
         ptcls.half_id[g[n1:]] = 2
+
+
+HELD_OUT_SEED = 0x5DEECE66D
+
+
+def _splitmix64(x: _np.ndarray) -> _np.ndarray:
+    x = (x + _np.uint64(0x9E3779B97F4A7C15)).astype(_np.uint64)
+    x = (x ^ (x >> _np.uint64(30))) * _np.uint64(0xBF58476D1CE4E5B9)
+    x = (x ^ (x >> _np.uint64(27))) * _np.uint64(0x94D049BB133111EB)
+    return x ^ (x >> _np.uint64(31))
+
+
+def held_out_mask(ptcls, frac: float) -> _np.ndarray:
+    """Particles held out of training: a hash of ``(tomo_id, ptcl_id)`` below *frac* (the same set at every
+    call and for every class).  ``frac = 0``: none."""
+    frac = float(frac)
+    if not 0.0 <= frac < 1.0:
+        raise ValueError('held_out must be in [0, 1)')
+    n = ptcls.ptcl_id.shape[0]
+    if frac == 0.0:
+        return _np.zeros(n, dtype=bool)
+    key = (ptcls.tomo_id.astype(_np.uint64) << _np.uint64(32)) | ptcls.ptcl_id.astype(_np.uint64)
+    with _np.errstate(over='ignore'):
+        h = _splitmix64(key ^ _np.uint64(HELD_OUT_SEED))
+    return (h >> _np.uint64(11)).astype(_np.float64) / float(1 << 53) < frac
 
 
 def _sigma_schedule(sigma, n: int) -> _np.ndarray:
@@ -207,6 +235,7 @@ class VolumePairs():
         self.mask           = None
         self.apply_mask     = False
         self.min_mask_value = 0.0
+        self.val_pairs      = []
 
     # ------------------------------------------------------------------ setup
 
@@ -487,7 +516,8 @@ class VolumePairs():
     def populate(self, avgr, ptcls, tomo_filename: str,
                  num_entries: int = None,
                  sigma_ang_3D=0.0, sigma_ang_2D=0.0, sigma_def=0.0,
-                 ratios=None):
+                 ratios=None, held_out=0.0, half=None, min_particles=0,
+                 invert=True):
         """Fill the buffer by re-randomising half-set assignments and running the Averager.
 
         Each iteration re-assigns the ``half_id`` array in *ptcls* at random
@@ -558,6 +588,23 @@ class VolumePairs():
             particles (with ``r = 1/8``, about the noise of the full map in
             slot 1).  With a perturbation, half 1 (the smaller) is perturbed.
             ``None``: ``0.5``.  Default: ``None``.
+        held_out : float, optional
+            Fraction of the particles left out of the training pairs, chosen by a
+            hash of ``(tomo_id, ptcl_id)`` (the same particles at every call).  One
+            validation pair per class at ``r = 0.5`` is built from them and stored
+            in :attr:`val_pairs`.  ``0`` disables it.  Default: ``0``.
+        half : int, optional
+            ``1`` or ``2``: only the particles of that half set (``half_id``) are
+            used.  ``None``: all.  Default: ``None``.
+        min_particles : int, optional
+            A class is left out of a pass when the smaller reconstruction of that
+            pass (``r * N_class``) has fewer particles.  Default: ``0``.
+        invert : bool, optional
+            Flip the sign of the reconstructions.  Default: ``True``.
+
+        Every class gives one pair per pass (the Averager reconstructs all of
+        them at once), so a pass adds up to ``n_refs`` pairs.  The temporary
+        files are deleted at the end.
 
         Raises
         ------
@@ -599,6 +646,8 @@ class VolumePairs():
         """
         if self.buffer is None:
             raise RuntimeError("Buffer not initialized; call set_size first")
+        if half not in (None, 1, 2):
+            raise ValueError('half must be None, 1 or 2')
 
         import susan as _susan
 
@@ -613,6 +662,16 @@ class VolumePairs():
 
         half_id      = _np.copy(ptcls.half_id)
         use          = half_id > 0
+        if half is not None:
+            use &= half_id == half
+        held         = held_out_mask(ptcls, held_out)
+        val_use      = use & held
+        use          = use & ~held
+        n_refs       = int(ptcls.ali_eu.shape[0])
+        cix          = ptcls.ref_cix.ravel()
+        n_cls        = _np.bincount(cix[use], minlength=n_refs)
+        n_val        = _np.bincount(cix[val_use], minlength=n_refs)
+        sign         = -1.0 if invert else 1.0
         ali_eu0      = _np.copy(ptcls.ali_eu) if perturb else None
         prj_eu0      = _np.copy(ptcls.prj_eu) if perturb else None
         def_U0       = _np.copy(ptcls.def_U)  if perturb else None
@@ -623,42 +682,66 @@ class VolumePairs():
         avgr.verbosity        = 0
         avgr.rec_halfsets     = True
         avgr.normalize_output = False
+        self.val_pairs = []
+
+        def _reconstruct():
+            ptcls.save(f'{self.tmp_base}.ptclsraw')
+            avgr.reconstruct(self.tmp_base, tomo_filename,
+                             f'{self.tmp_base}.ptclsraw', self.box_size)
+
+        def _pair(c, r):
+            vol1 = sign * _susan.read(f'{self.tmp_base}_class{c + 1:03d}_half1.mrc')
+            vol2 = sign * _susan.read(f'{self.tmp_base}_class{c + 1:03d}_half2.mrc')
+            full = r * vol1 + (1.0 - r) * vol2
+            m, sd = float(full.mean()), float(full.std())
+            return (vol1 - m) / sd, (vol2 - m) / sd
+
+        def _enough(n, r):
+            n1 = int(_np.floor(r * n))
+            return n1 > 0 and n - n1 > 0 and n1 >= min_particles
 
         try:
             for count in range(limit):
                 if perturb:
-                    # Reset to the pristine values so perturbations do not
-                    # accumulate across iterations.
                     ptcls.ali_eu[:] = ali_eu0
                     ptcls.prj_eu[:] = prj_eu0
                     ptcls.def_U[:]  = def_U0
                     ptcls.def_V[:]  = def_V0
                 r = float(sched_r[count])
+                cls = [c for c in range(n_refs) if _enough(n_cls[c], r)]
+                if not cls:
+                    continue
                 _split_halves(ptcls, use, r)
                 if perturb:
                     sel = ptcls.half_id == 1
                     if sched_3D[count] > 0.0:
-                        for r in range(ptcls.ali_eu.shape[0]):
-                            ptcls.ali_eu[r, sel, :] = _perturb_eulers(
-                                ptcls.ali_eu[r, sel, :], sched_3D[count])
+                        for k in range(ptcls.ali_eu.shape[0]):
+                            ptcls.ali_eu[k, sel, :] = _perturb_eulers(
+                                ptcls.ali_eu[k, sel, :], sched_3D[count])
                     if sched_2D[count] > 0.0:
                         ptcls.prj_eu[sel, :, :] = _perturb_eulers(
                             ptcls.prj_eu[sel, :, :], sched_2D[count])
                     if sched_def[count] > 0.0:
-                        # Same shift on U and V: moves mean defocus, keeps
-                        # astigmatism.  Independent per (particle, projection).
                         d = (_np.random.randn(*ptcls.def_U[sel, :].shape)
                              * sched_def[count]).astype(ptcls.def_U.dtype)
                         ptcls.def_U[sel, :] += d
                         ptcls.def_V[sel, :] += d
-                ptcls.save(f'{self.tmp_base}.ptclsraw')
-                avgr.reconstruct(self.tmp_base, tomo_filename,
-                                 f'{self.tmp_base}.ptclsraw', self.box_size)
-                vol1 = -_susan.read(f'{self.tmp_base}_class001_half1.mrc')
-                vol2 = -_susan.read(f'{self.tmp_base}_class001_half2.mrc')
-                full = r * vol1 + (1.0 - r) * vol2
-                m, sd = float(full.mean()), float(full.std())
-                self.push((vol1 - m) / sd, (vol2 - m) / sd)
+                _reconstruct()
+                for c in cls:
+                    self.push(*_pair(c, r))
+            cls = [c for c in range(n_refs) if _enough(n_val[c], 0.5)]
+            if cls:
+                if perturb:
+                    ptcls.ali_eu[:] = ali_eu0
+                    ptcls.prj_eu[:] = prj_eu0
+                    ptcls.def_U[:]  = def_U0
+                    ptcls.def_V[:]  = def_V0
+                _split_halves(ptcls, val_use, 0.5)
+                _reconstruct()
+                for c in cls:
+                    v1, v2 = _pair(c, 0.5)
+                    self.val_pairs.append((_torch.from_numpy(_np.ascontiguousarray(self.crop_vol(v1), _np.float32)),
+                                           _torch.from_numpy(_np.ascontiguousarray(self.crop_vol(v2), _np.float32))))
         finally:
             ptcls.half_id[:]  = half_id
             if perturb:
@@ -669,3 +752,6 @@ class VolumePairs():
             avgr.verbosity        = verbosity
             avgr.rec_halfsets     = rec_halfmaps
             avgr.normalize_output = norm_output
+            for f in _glob.glob(_glob.escape(self.tmp_base) + '_class*') + [f'{self.tmp_base}.ptclsraw']:
+                if _os.path.exists(f):
+                    _os.remove(f)

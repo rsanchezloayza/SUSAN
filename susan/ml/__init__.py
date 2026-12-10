@@ -18,6 +18,7 @@
 
 from ._volume_pairs  import VolumePairs
 from ._noise2noise   import Noise2Noise, Noise2NoiseTrainer
+from ._n2n           import N2N
 
-__all__ = ['VolumePairs',
+__all__ = ['N2N', 'VolumePairs',
            'Noise2Noise', 'Noise2NoiseTrainer']
