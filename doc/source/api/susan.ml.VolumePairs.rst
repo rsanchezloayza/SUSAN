@@ -14,7 +14,13 @@ susan.ml.VolumePairs
 
    .. automethod:: init_with_halfmaps
    .. automethod:: populate
+   .. automethod:: push
    .. automethod:: reset
+
+   .. rubric:: Persistence
+
+   .. automethod:: save
+   .. automethod:: load
 
    .. rubric:: Utilities
 

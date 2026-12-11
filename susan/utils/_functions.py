@@ -440,8 +440,8 @@ def fsc_sharpen(v, fsc, apix, bfactor, fom='rosenthal',
     See Also
     --------
     apply_FOM : FSC figure-of-merit weighting only (no B-factor).
-    fsc_sharpen_filter : wrap this as a ``map_filter_fsc`` callable for
-        :class:`~susan.project.SubtomoAvg.SubtomoAvg`.
+    fsc_sharpen_filter : wrap this as a callable for
+        :attr:`SubtomoAvg.map_denoiser <susan.project.SubtomoAvg.SubtomoAvg>`.
     """
     apix = float(np.asarray(apix).flatten()[0])
     fsc  = np.asarray(fsc, dtype=np.float64)
