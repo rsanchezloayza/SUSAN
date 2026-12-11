@@ -11,7 +11,6 @@ susan.project
    susan.project.SubtomoAvg.rst
    susan.project.SubtomoAvgRolling.rst
    susan.project.SubtomoAvgMonitor.rst
-   susan.project.SubtomoAvgN2N.rst
    susan.project.SubtomoAvgBase.rst
    susan.project.SubtomoAvgCore.rst
    susan.project.diagnostics.rst

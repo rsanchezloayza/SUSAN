@@ -10,6 +10,7 @@ susan
    susan.data.rst
    susan.modules.rst
    susan.project.rst
+   susan.denoise.rst
    susan.ml.rst
    susan.io.rst
    susan.utils.rst

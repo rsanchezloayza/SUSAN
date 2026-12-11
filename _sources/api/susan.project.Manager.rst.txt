@@ -8,9 +8,8 @@ susan.project.STA
    .. note::
 
       Retained for **backward compatibility**.  New projects should use
-      :class:`~susan.project.SubtomoAvg.SubtomoAvg` (or
-      :class:`~susan.project.SubtomoAvgN2N.SubtomoAvgN2N`), which supersede
-      this interface.
+      :class:`~susan.project.SubtomoAvg.SubtomoAvg`, which supersedes this
+      interface.
 
    .. rubric:: Main Method
 
