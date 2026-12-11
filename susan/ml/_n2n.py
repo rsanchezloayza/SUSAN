@@ -69,8 +69,9 @@ class N2N(_MapDenoiser):
     averager : :class:`~susan.modules.Averager` or None
         Averager for the pairs when no project is given (a project's averager is used otherwise).
     mask : str, numpy.ndarray or None
-        Mask for the training crop (bounding box + :attr:`crop_pad`).  ``None``: the masks of the project's
-        references (their union).  Needed without a project.
+        Mask for the crop (bounding box + :attr:`crop_pad`) and the solvent fill, in training and, inside a
+        project, in the denoising of every reference.  ``None``: the project's masks (their union for
+        training, each reference's own mask for its maps).  Needed without a project.
     n_pairs : int
         Reconstruction passes per call (each gives one pair per class).  Default: ``8``.
     ratios : float or sequence
@@ -128,6 +129,7 @@ class N2N(_MapDenoiser):
         self._nets  = [self._new_net()]
         self._pairs = None
         self._tmp   = None
+        self._map_mask = None
 
     # ------------------------------------------------------------------ networks
 
@@ -394,6 +396,9 @@ class N2N(_MapDenoiser):
     # ------------------------------------------------------------------ the hook
 
     def prepare(self, prj, cur, prv):
+        self._map_mask = self._read_mask()
+        if self._map_mask is not None and self._map_mask.shape != (prj.box_size,) * 3:
+            raise ValueError('N2N.mask has shape %s, the project box is %d' % (self._map_mask.shape, prj.box_size))
         f = prv.ite_dir + MODEL_FILE if prv is not None and prv.ite_dir else ''
         if f and _file_exists(f):
             self.load_state(f)
@@ -406,6 +411,12 @@ class N2N(_MapDenoiser):
         self.save(cur.ite_dir + MODEL_FILE)
         print('    N2N: %s' % self.last_summary)
 
+    def process(self, vol, ctx):
+        if self._map_mask is not None:
+            ctx.mask = self._map_mask
+        return super().process(vol, ctx)
+
     def release(self):
+        self._map_mask = None
         if _torch.cuda.is_available():
             _torch.cuda.empty_cache()
