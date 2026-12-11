@@ -358,8 +358,9 @@ one network per half set, each trained on its half only.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="susan.ml.N2N.mask">
 <span class="sig-name descname"><span class="pre">mask</span></span><a class="headerlink" href="#susan.ml.N2N.mask" title="Link to this definition">¶</a></dt>
-<dd><p>Mask for the training crop (bounding box + <code class="xref py py-attr docutils literal notranslate"><span class="pre">crop_pad</span></code>).  <code class="docutils literal notranslate"><span class="pre">None</span></code>: the masks of the project’s
-references (their union).  Needed without a project.</p>
+<dd><p>Mask for the crop (bounding box + <code class="xref py py-attr docutils literal notranslate"><span class="pre">crop_pad</span></code>) and the solvent fill, in training and, inside a
+project, in the denoising of every reference.  <code class="docutils literal notranslate"><span class="pre">None</span></code>: the project’s masks (their union for
+training, each reference’s own mask for its maps).  Needed without a project.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str, numpy.ndarray or None</p>

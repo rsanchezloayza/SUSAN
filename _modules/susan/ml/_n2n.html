@@ -384,8 +384,9 @@
 <span class="sd">    averager : :class:`~susan.modules.Averager` or None</span>
 <span class="sd">        Averager for the pairs when no project is given (a project's averager is used otherwise).</span>
 <span class="sd">    mask : str, numpy.ndarray or None</span>
-<span class="sd">        Mask for the training crop (bounding box + :attr:`crop_pad`).  ``None``: the masks of the project's</span>
-<span class="sd">        references (their union).  Needed without a project.</span>
+<span class="sd">        Mask for the crop (bounding box + :attr:`crop_pad`) and the solvent fill, in training and, inside a</span>
+<span class="sd">        project, in the denoising of every reference.  ``None``: the project's masks (their union for</span>
+<span class="sd">        training, each reference's own mask for its maps).  Needed without a project.</span>
 <span class="sd">    n_pairs : int</span>
 <span class="sd">        Reconstruction passes per call (each gives one pair per class).  Default: ``8``.</span>
 <span class="sd">    ratios : float or sequence</span>
@@ -443,6 +444,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_nets</span>  <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_new_net</span><span class="p">()]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_pairs</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_tmp</span>   <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="c1"># ------------------------------------------------------------------ networks</span>
 
@@ -733,6 +735,9 @@
     <span class="c1"># ------------------------------------------------------------------ the hook</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">prepare</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prj</span><span class="p">,</span> <span class="n">cur</span><span class="p">,</span> <span class="n">prv</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_mask</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="n">prj</span><span class="o">.</span><span class="n">box_size</span><span class="p">,)</span> <span class="o">*</span> <span class="mi">3</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'N2N.mask has shape </span><span class="si">%s</span><span class="s1">, the project box is </span><span class="si">%d</span><span class="s1">'</span> <span class="o">%</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">prj</span><span class="o">.</span><span class="n">box_size</span><span class="p">))</span>
         <span class="n">f</span> <span class="o">=</span> <span class="n">prv</span><span class="o">.</span><span class="n">ite_dir</span> <span class="o">+</span> <span class="n">MODEL_FILE</span> <span class="k">if</span> <span class="n">prv</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">prv</span><span class="o">.</span><span class="n">ite_dir</span> <span class="k">else</span> <span class="s1">''</span>
         <span class="k">if</span> <span class="n">f</span> <span class="ow">and</span> <span class="n">_file_exists</span><span class="p">(</span><span class="n">f</span><span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">load_state</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
@@ -745,7 +750,13 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">cur</span><span class="o">.</span><span class="n">ite_dir</span> <span class="o">+</span> <span class="n">MODEL_FILE</span><span class="p">)</span>
         <span class="nb">print</span><span class="p">(</span><span class="s1">'    N2N: </span><span class="si">%s</span><span class="s1">'</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">last_summary</span><span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">vol</span><span class="p">,</span> <span class="n">ctx</span><span class="p">):</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">ctx</span><span class="o">.</span><span class="n">mask</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span>
+        <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">vol</span><span class="p">,</span> <span class="n">ctx</span><span class="p">)</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">release</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_map_mask</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">_torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">():</span>
             <span class="n">_torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">empty_cache</span><span class="p">()</span></div>
 
