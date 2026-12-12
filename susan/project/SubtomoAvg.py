@@ -57,6 +57,7 @@ _SLOTS        = ('slot_a', 'slot_b')
 _STATS_DIR    = 'stats'
 _CKPT_PREFIX  = 'ckpt_'
 _ITE_DIR      = 'ite_%04d'
+_ANCHOR_FILE  = 'anchor.ptclsraw'
 _TYPE_NAMES   = {3: '3D', 2: '2D', 'ctf': 'CTF'}
 
 
@@ -744,6 +745,8 @@ class SubtomoAvgCore(SubtomoAvgBase):
         base = self.iteration_dir(ite)
         if not _file_exists(base):
             _mkdir(base)
+        if _file_exists(base + '/' + _ANCHOR_FILE):
+            _rm(base + '/' + _ANCHOR_FILE)
         cur = self.iteration_files(ite)
         prv = self.iteration_files(ite - 1 if parent is None else parent)
         prv.check()
@@ -1241,7 +1244,10 @@ class SubtomoAvg(SubtomoAvgCore):
     def set_iteration_2D_regularized(self, offset_sigma, angle_sigma):
         """2-D alignment with priors (``'alignment_covar'``): the full search (angular search and refine levels
         allowed) with the offset (pixels) and angle (degrees) priors, plus the evidence at the solution; its posterior
-        covariance feeds :attr:`solver_highres` (weights, ``def_Bfct``, ``def_mres``)."""
+        covariance feeds :attr:`solver_highres` (weights, ``def_Bfct``, ``def_mres``).  The priors are centred on an
+        anchor, the poses (``prj_eu``, ``prj_t``) of the input of the first regularized iteration of a run of them:
+        every iteration of the run searches from the anchor, so repeated iterations converge instead of drifting.  Any
+        other iteration ends the run (the next regularized one takes a new anchor)."""
         if offset_sigma < 0 or angle_sigma < 0:
             raise ValueError('offset_sigma and angle_sigma must be >= 0 (0: no prior).')
         self._apply_preset('2D_regularized', [(self, 'iteration_type', 2, 'iteration_type'),
@@ -1345,6 +1351,8 @@ class SubtomoAvg(SubtomoAvgCore):
         R = self._reliability(cur, prv, prv.ptcl_rslt) if ite_type == 3 else None
         if R is not None:
             ptcls_in = self._aligner_input(prv, cur, R)
+        elif out == 'alignment_covar':
+            ptcls_in = self._anchored_input(prv, cur)
         if self.mpi.arg > 1:
             self.aligner.mpi.cmd = self.mpi.cmd
             self.aligner.mpi.arg = self.mpi.arg
@@ -1355,6 +1363,7 @@ class SubtomoAvg(SubtomoAvgCore):
                                self.tomogram_file, ptcls_in, self.box_size)
         if R is not None:
             self._restore_fields(prv.ptcl_rslt, cur.ptcl_rslt)
+        if ptcls_in != prv.ptcl_rslt:
             _rm(ptcls_in)
         elapsed = _ssa_utils.time_now() - t0
         print('  [%dD Alignment] Finished. Elapsed time: %.1f seconds (%s).'
@@ -1575,6 +1584,28 @@ class SubtomoAvg(SubtomoAvgCore):
                 k for k in _ssa_io.reliability.COMPONENTS if R[k] is not None)))
         self._rel_cache = (tag, R)
         return R
+
+    def _anchored_input(self, prv, cur):
+        """2-D regularized aligner input: the particles of prv with the poses (prj_eu, prj_t) of the anchor, so that
+        the priors are centred on it.  The anchor is the input of the first regularized iteration of the chain; each
+        regularized iteration keeps it in ``anchor.ptclsraw`` for the next one.  Returns its path."""
+        f = prv.ite_dir + _ANCHOR_FILE if prv.ite_dir else ''
+        if not (f and _file_exists(f)):
+            _shutil.copyfile(prv.ptcl_rslt, cur.ite_dir + _ANCHOR_FILE)
+            print('    Anchor: the input poses (first regularized iteration).')
+            return prv.ptcl_rslt
+        Q = _ssa_data.Particles(prv.ptcl_rslt)
+        A = _ssa_data.Particles(f)
+        if not (_np.array_equal(Q.ptcl_id, A.ptcl_id) and _np.array_equal(Q.tomo_id, A.tomo_id)
+                and Q.prj_eu.shape == A.prj_eu.shape):
+            raise RuntimeError('The anchor %s does not match the particles %s.' % (f, prv.ptcl_rslt))
+        Q.prj_eu[:] = A.prj_eu
+        Q.prj_t[:] = A.prj_t
+        _shutil.copyfile(f, cur.ite_dir + _ANCHOR_FILE)
+        out = cur.ite_dir + 'aligner_input.ptclsraw'
+        Q.save(out)
+        print('    Anchor: the poses of the regularized chain (from %s).' % f)
+        return out
 
     def _aligner_input(self, prv, cur, R):
         """3-D aligner input: the particles of prv with prj_w = sqrt(prj_w scale) and def_ExFl += B_tilt (relative to
