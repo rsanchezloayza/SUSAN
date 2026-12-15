@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="susan" href="../api/susan.html"><link rel="prev" title="Tutorials" href="../tutorials.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="HIV (Relion STA tutorial)" href="HIV.html"><link rel="prev" title="Tutorials" href="../tutorials.html">
         <link rel="prefetch" href="../_static/logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo_dark.svg" as="image">
 
@@ -177,7 +177,7 @@
           <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
         </button>
       </div>
-      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
         <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
       </label>
     </div>
@@ -210,6 +210,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../examples.html">Common operations/Usage Examples</a></li>
 <li class="toctree-l1 current has-children"><a class="reference internal" href="../tutorials.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
 <li class="toctree-l2 current current-page"><a class="current reference internal" href="#">EMPIAR-10064</a></li>
+<li class="toctree-l2"><a class="reference internal" href="HIV.html">HIV (Relion STA tutorial)</a></li>
 </ul>
 </li>
 </ul>
@@ -312,14 +313,52 @@
               <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
             </button>
           </div>
-          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
             <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
           </label>
         </div>
         <article role="main" id="furo-main-content">
           <section id="empiar-10064">
 <h1>EMPIAR-10064<a class="headerlink" href="#empiar-10064" title="Link to this heading">¶</a></h1>
+<p>This tutorial walks through a complete subtomogram averaging (STA) workflow
+on the EMPIAR-10064 dataset: four tilt series (59 projections each, pixel
+size 2.62 Å, reconstructed to 3710 × 3710 × 1000 voxels at bin 1), in which
+ribosomes are picked by template matching and refined to high resolution.</p>
+<p>The raw tilt series can be downloaded with
+<a class="reference external" href="https://github.com/rsanchezloayza/SUSAN/blob/main/tutorials/empiar_10064/data/download_data.sh">download_data.sh</a>,
+which is located in <code class="docutils literal notranslate"><span class="pre">tutorials/empiar_10064/data</span></code>.</p>
+<section id="jupyter-notebooks">
+<h2>Jupyter Notebooks<a class="headerlink" href="#jupyter-notebooks" title="Link to this heading">¶</a></h2>
+<ul>
+<li><p><strong>Step 1 – Data setup:</strong> Assemble the tomogram metadata, estimate the CTF,
+and create the binned working data.
+<a class="reference external" href="https://github.com/rsanchezloayza/SUSAN/blob/main/tutorials/empiar_10064/01_set_data.ipynb">01_set_data.ipynb</a></p></li>
+<li><p><strong>Step 2 – Template matching:</strong> Prepare the reference and a mask, and run
+SUSAN’s template matching to pick the particles.
+<a class="reference external" href="https://github.com/rsanchezloayza/SUSAN/blob/main/tutorials/empiar_10064/02_TM.ipynb">02_TM.ipynb</a></p></li>
+<li><p><strong>Step 3 – Subtomogram averaging:</strong> Run multi-resolution subtomogram
+averaging, from bin 4 to bin 1, including multi-reference alignment (MRA)
+and 2D and CTF refinement.
+<a class="reference external" href="https://github.com/rsanchezloayza/SUSAN/blob/main/tutorials/empiar_10064/03_STA.ipynb">03_STA.ipynb</a></p></li>
+<li><p><strong>Step 4 (optional) – ML-assisted refinement:</strong> Refine at bin 1 using the
+Noise2Noise unbiased denoiser.
+<a class="reference external" href="https://github.com/rsanchezloayza/SUSAN/blob/main/tutorials/empiar_10064/04_STA_ML.ipynb">04_STA_ML.ipynb</a></p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This step uses the SUSAN ML module, which requires PyTorch. See
+<a class="reference internal" href="../installation.html#install-pip"><span class="std std-ref">pip into an existing environment</span></a> for the installation options. To add it to an
+existing installation:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"SUSAN[ml] @ git+https://github.com/rsanchezloayza/SUSAN"</span>
+</pre></div>
+</div>
+</div>
+</li>
+</ul>
+</section>
+<section id="python-scripts">
+<h2>Python scripts<a class="headerlink" href="#python-scripts" title="Link to this heading">¶</a></h2>
 <p>Coming soon…</p>
+</section>
 </section>
 
         </article>
@@ -327,12 +366,12 @@
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="../api/susan.html">
+          <a class="next-page" href="HIV.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">susan</div>
+                <div class="title">HIV (Relion STA tutorial)</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
@@ -365,8 +404,28 @@
         
       </footer>
     </div>
-    <aside class="toc-drawer no-toc">
+    <aside class="toc-drawer">
       
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">EMPIAR-10064</a><ul>
+<li><a class="reference internal" href="#jupyter-notebooks">Jupyter Notebooks</a></li>
+<li><a class="reference internal" href="#python-scripts">Python scripts</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
       
       
     </aside>
